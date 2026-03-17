@@ -336,7 +336,7 @@ function exitFullscreenCmd(taskPerform)
  * @canopy-type () -> a
  * @name isFullscreen
  */
-function isFullscreen()
+function isFullscreen(_v)
 {
 	return _Scheduler_binding(function(callback)
 	{
@@ -376,7 +376,7 @@ function enterPictureInPicture(id)
  * @canopy-type () -> a
  * @name exitPictureInPicture
  */
-function exitPictureInPicture()
+function exitPictureInPicture(_v)
 {
 	return _Scheduler_binding(function(callback)
 	{
@@ -397,7 +397,7 @@ function exitPictureInPicture()
  * @canopy-type () -> a
  * @name isPictureInPictureSupported
  */
-function isPictureInPictureSupported()
+function isPictureInPictureSupported(_v)
 {
 	return _Scheduler_binding(function(callback)
 	{
@@ -628,6 +628,7 @@ function trackKindToString(kind) {
 			default: return 'metadata';
 		}
 	}
+	return 'metadata';
 }
 
 
@@ -650,6 +651,7 @@ function trackModeToString(mode) {
 			default: return 'showing';
 		}
 	}
+	return 'showing';
 }
 
 
@@ -672,6 +674,7 @@ function playbackStateToString(state) {
 			default: return 'none';
 		}
 	}
+	return 'none';
 }
 
 
