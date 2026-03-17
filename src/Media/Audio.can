@@ -1,0 +1,75 @@
+module Media.Audio exposing
+    ( audio
+    , sources
+    )
+
+
+{-| Audio-specific element construction.
+
+Provides the `audio` HTML element constructor and a helper for creating
+multiple `<source>` child elements for format fallback.
+
+# Element
+@docs audio
+
+# Sources
+@docs sources
+
+-}
+
+
+import Html exposing (Html, Attribute)
+import Html.Attributes as Attr
+import Media exposing (MediaId(..), Source)
+
+
+{-| Create an `<audio>` element with the given MediaId, attributes, and
+child elements. The MediaId is used as the DOM id for Cmd targeting.
+
+    Media.Audio.audio (Media.id "my-player")
+        [ Media.controls True
+        , Media.src "song.mp3"
+        ]
+        []
+
+-}
+audio : MediaId -> List (Attribute msg) -> List (Html msg) -> Html msg
+audio mediaId attrs children =
+    Html.node "audio"
+        (Attr.id (Media.unwrapId mediaId) :: attrs)
+        children
+
+
+{-| Create `<source>` child elements for multiple formats.
+The browser will try each source in order until it finds one it can play.
+
+    Media.Audio.audio (Media.id "player")
+        [ Media.controls True ]
+        (Media.Audio.sources
+            [ Media.sourceWithType "song.opus" "audio/opus"
+            , Media.sourceWithType "song.mp3" "audio/mpeg"
+            ]
+        )
+
+-}
+sources : List Source -> List (Html msg)
+sources srcs =
+    List.map sourceToHtml srcs
+
+
+{-| Convert a single Source to an HTML source element. -}
+sourceToHtml : Source -> Html msg
+sourceToHtml s =
+    let
+        baseAttrs =
+            [ Attr.attribute "src" s.url ]
+
+        allAttrs =
+            case s.mimeType of
+                Just mime ->
+                    baseAttrs ++ [ Attr.attribute "type" mime ]
+
+                Nothing ->
+                    baseAttrs
+    in
+    Html.node "source" allAttrs []

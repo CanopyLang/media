@@ -1,0 +1,169 @@
+module Media.Session exposing
+    ( MediaMetadata
+    , Artwork
+    , PlaybackState(..)
+    , SessionAction(..)
+    , setMetadata
+    , clearMetadata
+    , setPlaybackState
+    , setPositionState
+    , playbackStateToString
+    , sessionActionToString
+    )
+
+
+{-| Media Session API integration.
+
+Set now-playing metadata for OS media controls (lock screens, notification
+centers, media key overlays). Report playback state and position for
+OS-level progress display.
+
+# Types
+@docs MediaMetadata, Artwork, PlaybackState, SessionAction
+
+# Metadata
+@docs setMetadata, clearMetadata
+
+# Playback State
+@docs setPlaybackState, setPositionState
+
+# Utilities
+@docs playbackStateToString, sessionActionToString
+
+-}
+
+
+import Task exposing (Task)
+
+foreign import javascript "external/media.js" as MediaFFI
+
+
+{-| Metadata for the currently playing media, shown in OS media controls. -}
+type alias MediaMetadata =
+    { title : String
+    , artist : String
+    , album : String
+    , artwork : List Artwork
+    }
+
+
+{-| A single artwork image for media metadata. -}
+type alias Artwork =
+    { src : String
+    , sizes : String
+    , type_ : String
+    }
+
+
+{-| The playback state reported to the OS. -}
+type PlaybackState
+    = Playing
+    | Paused
+    | SessionNone
+
+
+{-| Actions the OS can send to the web app via media keys and controls. -}
+type SessionAction
+    = ActionPlay
+    | ActionPause
+    | ActionSeekBackward Float
+    | ActionSeekForward Float
+    | ActionPreviousTrack
+    | ActionNextTrack
+    | ActionStop
+    | ActionSeekTo Float
+
+
+{-| Set the media metadata displayed in OS media controls,
+lock screens, and notification centers.
+
+    Media.Session.setMetadata
+        { title = "Bohemian Rhapsody"
+        , artist = "Queen"
+        , album = "A Night at the Opera"
+        , artwork =
+            [ { src = "cover-512.jpg"
+              , sizes = "512x512"
+              , type_ = "image/jpeg"
+              }
+            ]
+        }
+
+-}
+setMetadata : MediaMetadata -> Cmd msg
+setMetadata meta =
+    MediaFFI.setMetadataCmd Task.perform meta.title meta.artist meta.album meta.artwork
+
+
+{-| Clear the media session metadata. -}
+clearMetadata : Cmd msg
+clearMetadata =
+    MediaFFI.clearMetadataCmd Task.perform
+
+
+{-| Set the playback state reported to the OS.
+
+    Media.Session.setPlaybackState Media.Session.Playing
+
+-}
+setPlaybackState : PlaybackState -> Cmd msg
+setPlaybackState state =
+    MediaFFI.setPlaybackStateCmd Task.perform (playbackStateToString state)
+
+
+{-| Set the position state (current time, duration, playback rate)
+for the OS media controls progress bar.
+
+    Media.Session.setPositionState
+        { duration = 300.0
+        , playbackRate = 1.0
+        , position = 42.5
+        }
+
+-}
+setPositionState : { duration : Float, playbackRate : Float, position : Float } -> Cmd msg
+setPositionState config =
+    MediaFFI.setPositionStateCmd Task.perform config.duration config.playbackRate config.position
+
+
+{-| Convert a PlaybackState to its string representation. -}
+playbackStateToString : PlaybackState -> String
+playbackStateToString state =
+    case state of
+        Playing ->
+            "playing"
+
+        Paused ->
+            "paused"
+
+        SessionNone ->
+            "none"
+
+
+{-| Convert a SessionAction to a human-readable string description. -}
+sessionActionToString : SessionAction -> String
+sessionActionToString action =
+    case action of
+        ActionPlay ->
+            "play"
+
+        ActionPause ->
+            "pause"
+
+        ActionSeekBackward _ ->
+            "seekbackward"
+
+        ActionSeekForward _ ->
+            "seekforward"
+
+        ActionPreviousTrack ->
+            "previoustrack"
+
+        ActionNextTrack ->
+            "nexttrack"
+
+        ActionStop ->
+            "stop"
+
+        ActionSeekTo _ ->
+            "seekto"

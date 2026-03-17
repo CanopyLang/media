@@ -1,0 +1,515 @@
+module Media exposing
+    ( MediaId(..)
+    , State
+    , TimeRange
+    , ReadyState(..)
+    , NetworkState(..)
+    , Error(..)
+    , MimeType
+    , Source
+    , Preload(..)
+    , CrossOrigin(..)
+    , id
+    , source
+    , sourceWithType
+    , src
+    , autoplay
+    , loop
+    , muted
+    , preload
+    , controls
+    , crossorigin
+    , play
+    , playCmd
+    , pause
+    , seek
+    , setVolume
+    , setPlaybackRate
+    , setMuted
+    , setLoop
+    , load
+    , getState
+    , errorToString
+    , readyStateToString
+    , networkStateToString
+    , preloadToString
+    , crossoriginToString
+    , defaultState
+    , unwrapId
+    )
+
+
+{-| Declarative media playback for Canopy.
+
+Core types for media state, playback control commands, and media element
+attributes. This is the primary import for most media applications.
+
+# Media Identification
+@docs MediaId, id
+
+# Media State
+@docs State, TimeRange, ReadyState, NetworkState, defaultState
+
+# Errors
+@docs Error, errorToString
+
+# Sources
+@docs Source, MimeType, source, sourceWithType
+
+# Attributes
+@docs src, autoplay, loop, muted, preload, controls, crossorigin
+@docs Preload, CrossOrigin
+
+# Playback Commands
+@docs play, playCmd, pause, seek, setVolume, setPlaybackRate, setMuted, setLoop, load
+
+# State Query
+@docs getState
+
+# Utilities
+@docs readyStateToString, networkStateToString, preloadToString, crossoriginToString
+@docs unwrapId
+
+-}
+
+
+import Html
+import Html.Attributes as Attr
+import Json.Encode as Encode
+import Task exposing (Task)
+
+foreign import javascript "external/media.js" as MediaFFI
+
+
+
+-- MEDIA ID
+
+
+{-| Opaque identifier for a media element in the DOM.
+Wraps the element's id attribute. All Cmds target a MediaId.
+-}
+type MediaId
+    = MediaId String
+
+
+{-| Create a MediaId from a string. This string must match the DOM element's
+id attribute for commands to find and control the element.
+
+    Media.id "my-audio-player"
+
+-}
+id : String -> MediaId
+id str =
+    MediaId str
+
+
+{-| Extract the raw ID string from a MediaId. -}
+unwrapId : MediaId -> String
+unwrapId (MediaId rawId) =
+    rawId
+
+
+
+-- STATE
+
+
+{-| Complete snapshot of a media element's state.
+Obtained through Media.Events or via getState.
+-}
+type alias State =
+    { currentTime : Float
+    , duration : Float
+    , paused : Bool
+    , ended : Bool
+    , volume : Float
+    , muted : Bool
+    , playbackRate : Float
+    , buffered : List TimeRange
+    , readyState : ReadyState
+    , networkState : NetworkState
+    , seeking : Bool
+    , loop : Bool
+    }
+
+
+{-| A buffered time range with start and end positions in seconds. -}
+type alias TimeRange =
+    { start : Float
+    , end : Float
+    }
+
+
+{-| How much data the browser has loaded for the media element. -}
+type ReadyState
+    = HaveNothing
+    | HaveMetadata
+    | HaveCurrentData
+    | HaveFutureData
+    | HaveEnoughData
+
+
+{-| The network activity state of the media element. -}
+type NetworkState
+    = NetworkEmpty
+    | NetworkIdle
+    | NetworkLoading
+    | NetworkNoSource
+
+
+{-| A default initial State with all values zeroed or set to defaults.
+Useful for initializing models before metadata is loaded.
+-}
+defaultState : State
+defaultState =
+    { currentTime = 0
+    , duration = 0
+    , paused = True
+    , ended = False
+    , volume = 1
+    , muted = False
+    , playbackRate = 1
+    , buffered = []
+    , readyState = HaveNothing
+    , networkState = NetworkEmpty
+    , seeking = False
+    , loop = False
+    }
+
+
+
+-- ERRORS
+
+
+{-| Errors that can occur during media loading or playback.
+
+  - `Aborted` - The user or browser aborted loading.
+  - `Network` - A network error occurred while fetching.
+  - `Decode` - The media data could not be decoded.
+  - `SourceNotSupported` - No suitable source was found.
+
+-}
+type Error
+    = Aborted
+    | Network
+    | Decode
+    | SourceNotSupported
+
+
+{-| Convert an Error to a human-readable string. -}
+errorToString : Error -> String
+errorToString err =
+    case err of
+        Aborted ->
+            "Media loading was aborted"
+
+        Network ->
+            "A network error occurred"
+
+        Decode ->
+            "Media decoding failed"
+
+        SourceNotSupported ->
+            "No supported media source found"
+
+
+
+-- SOURCES
+
+
+{-| MIME type for media source type hints (e.g. "audio/mpeg", "video/mp4"). -}
+type alias MimeType =
+    String
+
+
+{-| A media source with a URL and an optional MIME type hint. -}
+type alias Source =
+    { url : String
+    , mimeType : Maybe MimeType
+    }
+
+
+{-| Create a source from a URL without a type hint.
+
+    Media.source "song.mp3"
+
+-}
+source : String -> Source
+source url =
+    { url = url
+    , mimeType = Nothing
+    }
+
+
+{-| Create a source with an explicit MIME type for format negotiation.
+
+    Media.sourceWithType "song.opus" "audio/opus"
+
+-}
+sourceWithType : String -> MimeType -> Source
+sourceWithType url mime =
+    { url = url
+    , mimeType = Just mime
+    }
+
+
+
+-- ATTRIBUTES
+
+
+{-| Set the src attribute of a media element.
+
+    Media.src "podcast.mp3"
+
+-}
+src : String -> Html.Attribute msg
+src url =
+    Attr.attribute "src" url
+
+
+{-| Set autoplay. Note that browsers typically block autoplay unless the
+media is also muted.
+
+    Media.autoplay True
+
+-}
+autoplay : Bool -> Html.Attribute msg
+autoplay val =
+    Attr.property "autoplay" (Encode.bool val)
+
+
+{-| Set whether the media should loop back to the start when it ends.
+
+    Media.loop True
+
+-}
+loop : Bool -> Html.Attribute msg
+loop val =
+    Attr.property "loop" (Encode.bool val)
+
+
+{-| Set whether the media is muted.
+
+    Media.muted True
+
+-}
+muted : Bool -> Html.Attribute msg
+muted val =
+    Attr.property "muted" (Encode.bool val)
+
+
+{-| Preload strategy for the media element. -}
+type Preload
+    = PreloadNone
+    | PreloadMetadata
+    | PreloadAuto
+
+
+{-| Set the preload strategy.
+
+    Media.preload Media.PreloadMetadata
+
+-}
+preload : Preload -> Html.Attribute msg
+preload val =
+    Attr.attribute "preload" (preloadToString val)
+
+
+{-| Show or hide the browser's default media controls.
+
+    Media.controls True
+
+-}
+controls : Bool -> Html.Attribute msg
+controls val =
+    Attr.property "controls" (Encode.bool val)
+
+
+{-| CORS attribute value for cross-origin media requests. -}
+type CrossOrigin
+    = Anonymous
+    | UseCredentials
+
+
+{-| Set the crossorigin attribute for CORS media requests.
+
+    Media.crossorigin Media.Anonymous
+
+-}
+crossorigin : CrossOrigin -> Html.Attribute msg
+crossorigin val =
+    Attr.attribute "crossorigin" (crossoriginToString val)
+
+
+
+-- PLAYBACK COMMANDS
+
+
+{-| Start playback. Returns a Task that resolves when playback starts
+or fails if the browser blocks autoplay.
+
+    Media.play mediaId
+        |> Task.attempt PlayResult
+
+-}
+play : MediaId -> Task Error ()
+play mediaId =
+    MediaFFI.play (unwrapId mediaId)
+
+
+{-| Convenience: fire-and-forget play as Cmd.
+Ignores autoplay failures silently.
+
+    Media.playCmd model.mediaId
+
+-}
+playCmd : MediaId -> Cmd msg
+playCmd mediaId =
+    MediaFFI.playCmdFn Task.perform (unwrapId mediaId)
+
+
+{-| Pause playback.
+
+    Media.pause model.mediaId
+
+-}
+pause : MediaId -> Cmd msg
+pause mediaId =
+    MediaFFI.pauseCmd Task.perform (unwrapId mediaId)
+
+
+{-| Seek to a specific time in seconds.
+
+    Media.seek model.mediaId 30.0
+
+-}
+seek : MediaId -> Float -> Cmd msg
+seek mediaId time =
+    MediaFFI.seekCmd Task.perform (unwrapId mediaId) time
+
+
+{-| Set the playback volume (0.0 to 1.0).
+
+    Media.setVolume model.mediaId 0.5
+
+-}
+setVolume : MediaId -> Float -> Cmd msg
+setVolume mediaId vol =
+    MediaFFI.setVolumeCmd Task.perform (unwrapId mediaId) vol
+
+
+{-| Set the playback rate (1.0 = normal, 0.5 = half, 2.0 = double).
+
+    Media.setPlaybackRate model.mediaId 1.5
+
+-}
+setPlaybackRate : MediaId -> Float -> Cmd msg
+setPlaybackRate mediaId rate =
+    MediaFFI.setPlaybackRateCmd Task.perform (unwrapId mediaId) rate
+
+
+{-| Mute or unmute the media.
+
+    Media.setMuted model.mediaId True
+
+-}
+setMuted : MediaId -> Bool -> Cmd msg
+setMuted mediaId val =
+    MediaFFI.setMutedCmd Task.perform (unwrapId mediaId) val
+
+
+{-| Set whether the media should loop.
+
+    Media.setLoop model.mediaId True
+
+-}
+setLoop : MediaId -> Bool -> Cmd msg
+setLoop mediaId val =
+    MediaFFI.setLoopCmd Task.perform (unwrapId mediaId) val
+
+
+{-| Reload the media source. Useful after changing the src.
+
+    Media.load model.mediaId
+
+-}
+load : MediaId -> Cmd msg
+load mediaId =
+    MediaFFI.loadCmd Task.perform (unwrapId mediaId)
+
+
+{-| Query the current media state as a Task.
+Reads all properties from the DOM element and returns a State snapshot.
+
+    Media.getState model.mediaId
+        |> Task.attempt GotState
+
+-}
+getState : MediaId -> Task Error State
+getState mediaId =
+    MediaFFI.getState (unwrapId mediaId)
+
+
+
+-- STRING CONVERTERS
+
+
+{-| Convert a Preload value to its HTML attribute string. -}
+preloadToString : Preload -> String
+preloadToString val =
+    case val of
+        PreloadNone ->
+            "none"
+
+        PreloadMetadata ->
+            "metadata"
+
+        PreloadAuto ->
+            "auto"
+
+
+{-| Convert a CrossOrigin value to its HTML attribute string. -}
+crossoriginToString : CrossOrigin -> String
+crossoriginToString val =
+    case val of
+        Anonymous ->
+            "anonymous"
+
+        UseCredentials ->
+            "use-credentials"
+
+
+{-| Convert a ReadyState to a human-readable string. -}
+readyStateToString : ReadyState -> String
+readyStateToString rs =
+    case rs of
+        HaveNothing ->
+            "HAVE_NOTHING"
+
+        HaveMetadata ->
+            "HAVE_METADATA"
+
+        HaveCurrentData ->
+            "HAVE_CURRENT_DATA"
+
+        HaveFutureData ->
+            "HAVE_FUTURE_DATA"
+
+        HaveEnoughData ->
+            "HAVE_ENOUGH_DATA"
+
+
+{-| Convert a NetworkState to a human-readable string. -}
+networkStateToString : NetworkState -> String
+networkStateToString ns =
+    case ns of
+        NetworkEmpty ->
+            "NETWORK_EMPTY"
+
+        NetworkIdle ->
+            "NETWORK_IDLE"
+
+        NetworkLoading ->
+            "NETWORK_LOADING"
+
+        NetworkNoSource ->
+            "NETWORK_NO_SOURCE"

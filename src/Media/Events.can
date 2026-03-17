@@ -1,0 +1,193 @@
+module Media.Events exposing
+    ( onPlay
+    , onPause
+    , onEnded
+    , onTimeUpdate
+    , onLoadedMetadata
+    , onError
+    , onProgress
+    , onVolumeChange
+    , onSeeking
+    , onSeeked
+    , onDurationChange
+    , onCanPlay
+    , onCanPlayThrough
+    , onWaiting
+    , onRateChange
+    , onStalled
+    )
+
+
+{-| Media event attributes for audio and video elements.
+
+All media event handlers are HTML attributes that can be placed directly
+on audio or video elements. They decode the event target (the media element)
+to extract typed state information.
+
+# Simple Events
+@docs onPlay, onPause, onEnded, onCanPlay, onCanPlayThrough, onWaiting, onStalled
+
+# Data Events
+@docs onTimeUpdate, onLoadedMetadata, onError, onProgress
+@docs onVolumeChange, onSeeking, onSeeked, onDurationChange, onRateChange
+
+-}
+
+
+import Html exposing (Attribute)
+import Html.Events as Events
+import Json.Decode as Decode
+
+
+{-| Handle the "play" event: fired when playback starts.
+
+    Media.Audio.audio myId
+        [ Media.Events.onPlay PlayStarted ]
+        []
+
+-}
+onPlay : msg -> Attribute msg
+onPlay msg =
+    Events.on "play" (Decode.succeed msg)
+
+
+{-| Handle the "pause" event: fired when playback pauses. -}
+onPause : msg -> Attribute msg
+onPause msg =
+    Events.on "pause" (Decode.succeed msg)
+
+
+{-| Handle the "ended" event: fired when playback reaches the end. -}
+onEnded : msg -> Attribute msg
+onEnded msg =
+    Events.on "ended" (Decode.succeed msg)
+
+
+{-| Handle the "timeupdate" event: fired periodically as currentTime
+advances. Provides the current playback position in seconds.
+
+    Media.Audio.audio myId
+        [ Media.Events.onTimeUpdate TimeUpdated ]
+        []
+
+-}
+onTimeUpdate : (Float -> msg) -> Attribute msg
+onTimeUpdate toMsg =
+    Events.on "timeupdate"
+        (Decode.at [ "target", "currentTime" ] Decode.float
+            |> Decode.map toMsg
+        )
+
+
+{-| Handle the "loadedmetadata" event: fired when the browser has loaded
+enough metadata to know duration, dimensions, etc. Provides the duration. -}
+onLoadedMetadata : (Float -> msg) -> Attribute msg
+onLoadedMetadata toMsg =
+    Events.on "loadedmetadata"
+        (decodeDuration |> Decode.map toMsg)
+
+
+{-| Handle the "error" event: fired when loading or playback fails.
+Provides the error code as an integer (1=ABORTED, 2=NETWORK, 3=DECODE, 4=SRC_NOT_SUPPORTED). -}
+onError : (Int -> msg) -> Attribute msg
+onError toMsg =
+    Events.on "error"
+        (Decode.at [ "target", "error", "code" ] Decode.int
+            |> Decode.map toMsg
+        )
+
+
+{-| Handle the "progress" event: fired periodically as the browser
+downloads media data. Provides the number of buffered ranges. -}
+onProgress : (Int -> msg) -> Attribute msg
+onProgress toMsg =
+    Events.on "progress"
+        (Decode.at [ "target", "buffered", "length" ] Decode.int
+            |> Decode.map toMsg
+        )
+
+
+{-| Handle the "volumechange" event: fired when volume or muted state
+changes. Provides the new volume level (0.0 to 1.0). -}
+onVolumeChange : (Float -> msg) -> Attribute msg
+onVolumeChange toMsg =
+    Events.on "volumechange"
+        (Decode.at [ "target", "volume" ] Decode.float
+            |> Decode.map toMsg
+        )
+
+
+{-| Handle the "seeking" event: fired when a seek operation begins.
+Provides the target time. -}
+onSeeking : (Float -> msg) -> Attribute msg
+onSeeking toMsg =
+    Events.on "seeking"
+        (Decode.at [ "target", "currentTime" ] Decode.float
+            |> Decode.map toMsg
+        )
+
+
+{-| Handle the "seeked" event: fired when a seek operation completes.
+Provides the resulting time. -}
+onSeeked : (Float -> msg) -> Attribute msg
+onSeeked toMsg =
+    Events.on "seeked"
+        (Decode.at [ "target", "currentTime" ] Decode.float
+            |> Decode.map toMsg
+        )
+
+
+{-| Handle the "durationchange" event: fired when the duration becomes
+known or changes (e.g., live streams). Provides the new duration. -}
+onDurationChange : (Float -> msg) -> Attribute msg
+onDurationChange toMsg =
+    Events.on "durationchange"
+        (decodeDuration |> Decode.map toMsg)
+
+
+{-| Handle the "canplay" event: fired when the browser can start
+playing but may need to buffer. -}
+onCanPlay : msg -> Attribute msg
+onCanPlay msg =
+    Events.on "canplay" (Decode.succeed msg)
+
+
+{-| Handle the "canplaythrough" event: fired when the browser estimates
+it can play to the end without buffering. -}
+onCanPlayThrough : msg -> Attribute msg
+onCanPlayThrough msg =
+    Events.on "canplaythrough" (Decode.succeed msg)
+
+
+{-| Handle the "waiting" event: fired when playback stops because
+the next frame is not yet available (buffering). -}
+onWaiting : msg -> Attribute msg
+onWaiting msg =
+    Events.on "waiting" (Decode.succeed msg)
+
+
+{-| Handle the "ratechange" event: fired when playbackRate changes.
+Provides the new rate. -}
+onRateChange : (Float -> msg) -> Attribute msg
+onRateChange toMsg =
+    Events.on "ratechange"
+        (Decode.at [ "target", "playbackRate" ] Decode.float
+            |> Decode.map toMsg
+        )
+
+
+{-| Handle the "stalled" event: fired when the browser is trying to
+fetch media data but no data is forthcoming. -}
+onStalled : msg -> Attribute msg
+onStalled msg =
+    Events.on "stalled" (Decode.succeed msg)
+
+
+
+-- HELPERS
+
+
+{-| Decode the duration from a media event target, handling NaN as 0. -}
+decodeDuration : Decode.Decoder Float
+decodeDuration =
+    Decode.at [ "target", "duration" ] Decode.float

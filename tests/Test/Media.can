@@ -1,0 +1,546 @@
+module Test.Media exposing (main, tests)
+
+import Basics exposing (..)
+import Maybe exposing (..)
+import Result exposing (..)
+import Media
+import Media.Audio
+import Media.Video
+import Media.Track
+import Media.Session
+import Media.Events
+import Html
+import Html.Attributes as Attr
+import Test exposing (..)
+import Expect
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Media"
+        [ mediaIdTests
+        , sourceTests
+        , errorTests
+        , readyStateTests
+        , networkStateTests
+        , preloadTests
+        , crossoriginTests
+        , defaultStateTests
+        , audioTests
+        , videoTests
+        , trackTests
+        , sessionTests
+        , eventsTests
+        ]
+
+
+
+-- MEDIA ID
+
+
+mediaIdTests : Test
+mediaIdTests =
+    describe "MediaId"
+        [ test "id creates a MediaId" <|
+            \() ->
+                Media.id "test-player"
+                    |> Media.unwrapId
+                    |> Expect.equal "test-player"
+        , test "id with empty string" <|
+            \() ->
+                Media.id ""
+                    |> Media.unwrapId
+                    |> Expect.equal ""
+        , test "id with special characters" <|
+            \() ->
+                Media.id "player-1_main"
+                    |> Media.unwrapId
+                    |> Expect.equal "player-1_main"
+        , test "id with unicode" <|
+            \() ->
+                Media.id "player-\u{00E9}"
+                    |> Media.unwrapId
+                    |> Expect.equal "player-\u{00E9}"
+        ]
+
+
+
+-- SOURCES
+
+
+sourceTests : Test
+sourceTests =
+    describe "Source"
+        [ test "source creates a Source without type" <|
+            \() ->
+                let
+                    s = Media.source "song.mp3"
+                in
+                Expect.equal s.url "song.mp3"
+        , test "source has Nothing for mimeType" <|
+            \() ->
+                let
+                    s = Media.source "song.mp3"
+                in
+                Expect.equal s.mimeType Nothing
+        , test "sourceWithType creates a Source with type" <|
+            \() ->
+                let
+                    s = Media.sourceWithType "song.opus" "audio/opus"
+                in
+                Expect.equal s.url "song.opus"
+        , test "sourceWithType has Just mimeType" <|
+            \() ->
+                let
+                    s = Media.sourceWithType "song.opus" "audio/opus"
+                in
+                Expect.equal s.mimeType (Just "audio/opus")
+        , test "source with empty url" <|
+            \() ->
+                let
+                    s = Media.source ""
+                in
+                Expect.equal s.url ""
+        , test "sourceWithType with video type" <|
+            \() ->
+                let
+                    s = Media.sourceWithType "movie.webm" "video/webm"
+                in
+                Expect.equal s.mimeType (Just "video/webm")
+        ]
+
+
+
+-- ERRORS
+
+
+errorTests : Test
+errorTests =
+    describe "Error"
+        [ test "errorToString Aborted" <|
+            \() ->
+                Media.errorToString Media.Aborted
+                    |> Expect.equal "Media loading was aborted"
+        , test "errorToString Network" <|
+            \() ->
+                Media.errorToString Media.Network
+                    |> Expect.equal "A network error occurred"
+        , test "errorToString Decode" <|
+            \() ->
+                Media.errorToString Media.Decode
+                    |> Expect.equal "Media decoding failed"
+        , test "errorToString SourceNotSupported" <|
+            \() ->
+                Media.errorToString Media.SourceNotSupported
+                    |> Expect.equal "No supported media source found"
+        ]
+
+
+
+-- READY STATE
+
+
+readyStateTests : Test
+readyStateTests =
+    describe "ReadyState"
+        [ test "readyStateToString HaveNothing" <|
+            \() ->
+                Media.readyStateToString Media.HaveNothing
+                    |> Expect.equal "HAVE_NOTHING"
+        , test "readyStateToString HaveMetadata" <|
+            \() ->
+                Media.readyStateToString Media.HaveMetadata
+                    |> Expect.equal "HAVE_METADATA"
+        , test "readyStateToString HaveCurrentData" <|
+            \() ->
+                Media.readyStateToString Media.HaveCurrentData
+                    |> Expect.equal "HAVE_CURRENT_DATA"
+        , test "readyStateToString HaveFutureData" <|
+            \() ->
+                Media.readyStateToString Media.HaveFutureData
+                    |> Expect.equal "HAVE_FUTURE_DATA"
+        , test "readyStateToString HaveEnoughData" <|
+            \() ->
+                Media.readyStateToString Media.HaveEnoughData
+                    |> Expect.equal "HAVE_ENOUGH_DATA"
+        ]
+
+
+
+-- NETWORK STATE
+
+
+networkStateTests : Test
+networkStateTests =
+    describe "NetworkState"
+        [ test "networkStateToString NetworkEmpty" <|
+            \() ->
+                Media.networkStateToString Media.NetworkEmpty
+                    |> Expect.equal "NETWORK_EMPTY"
+        , test "networkStateToString NetworkIdle" <|
+            \() ->
+                Media.networkStateToString Media.NetworkIdle
+                    |> Expect.equal "NETWORK_IDLE"
+        , test "networkStateToString NetworkLoading" <|
+            \() ->
+                Media.networkStateToString Media.NetworkLoading
+                    |> Expect.equal "NETWORK_LOADING"
+        , test "networkStateToString NetworkNoSource" <|
+            \() ->
+                Media.networkStateToString Media.NetworkNoSource
+                    |> Expect.equal "NETWORK_NO_SOURCE"
+        ]
+
+
+
+-- PRELOAD
+
+
+preloadTests : Test
+preloadTests =
+    describe "Preload"
+        [ test "preloadToString PreloadNone" <|
+            \() ->
+                Media.preloadToString Media.PreloadNone
+                    |> Expect.equal "none"
+        , test "preloadToString PreloadMetadata" <|
+            \() ->
+                Media.preloadToString Media.PreloadMetadata
+                    |> Expect.equal "metadata"
+        , test "preloadToString PreloadAuto" <|
+            \() ->
+                Media.preloadToString Media.PreloadAuto
+                    |> Expect.equal "auto"
+        ]
+
+
+
+-- CROSSORIGIN
+
+
+crossoriginTests : Test
+crossoriginTests =
+    describe "CrossOrigin"
+        [ test "crossoriginToString Anonymous" <|
+            \() ->
+                Media.crossoriginToString Media.Anonymous
+                    |> Expect.equal "anonymous"
+        , test "crossoriginToString UseCredentials" <|
+            \() ->
+                Media.crossoriginToString Media.UseCredentials
+                    |> Expect.equal "use-credentials"
+        ]
+
+
+
+-- DEFAULT STATE
+
+
+defaultStateTests : Test
+defaultStateTests =
+    describe "defaultState"
+        [ test "currentTime is 0" <|
+            \() ->
+                Media.defaultState.currentTime
+                    |> Expect.equal 0
+        , test "duration is 0" <|
+            \() ->
+                Media.defaultState.duration
+                    |> Expect.equal 0
+        , test "paused is True" <|
+            \() ->
+                Media.defaultState.paused
+                    |> Expect.equal True
+        , test "ended is False" <|
+            \() ->
+                Media.defaultState.ended
+                    |> Expect.equal False
+        , test "volume is 1" <|
+            \() ->
+                Media.defaultState.volume
+                    |> Expect.equal 1
+        , test "muted is False" <|
+            \() ->
+                Media.defaultState.muted
+                    |> Expect.equal False
+        , test "playbackRate is 1" <|
+            \() ->
+                Media.defaultState.playbackRate
+                    |> Expect.equal 1
+        , test "buffered is empty" <|
+            \() ->
+                Media.defaultState.buffered
+                    |> Expect.equal []
+        , test "seeking is False" <|
+            \() ->
+                Media.defaultState.seeking
+                    |> Expect.equal False
+        , test "loop is False" <|
+            \() ->
+                Media.defaultState.loop
+                    |> Expect.equal False
+        ]
+
+
+
+-- AUDIO
+
+
+audioTests : Test
+audioTests =
+    describe "Media.Audio"
+        [ test "sources creates source elements from list" <|
+            \() ->
+                let
+                    srcs =
+                        Media.Audio.sources
+                            [ Media.source "song.mp3"
+                            , Media.sourceWithType "song.opus" "audio/opus"
+                            ]
+                in
+                List.length srcs
+                    |> Expect.equal 2
+        , test "sources with empty list" <|
+            \() ->
+                Media.Audio.sources []
+                    |> List.length
+                    |> Expect.equal 0
+        , test "sources with single source" <|
+            \() ->
+                Media.Audio.sources [ Media.source "test.mp3" ]
+                    |> List.length
+                    |> Expect.equal 1
+        ]
+
+
+
+-- VIDEO
+
+
+videoTests : Test
+videoTests =
+    describe "Media.Video"
+        [ test "sources creates source elements from list" <|
+            \() ->
+                let
+                    srcs =
+                        Media.Video.sources
+                            [ Media.sourceWithType "movie.webm" "video/webm"
+                            , Media.sourceWithType "movie.mp4" "video/mp4"
+                            ]
+                in
+                List.length srcs
+                    |> Expect.equal 2
+        , test "sources with empty list" <|
+            \() ->
+                Media.Video.sources []
+                    |> List.length
+                    |> Expect.equal 0
+        ]
+
+
+
+-- TRACK
+
+
+trackTests : Test
+trackTests =
+    describe "Media.Track"
+        [ test "trackKindToString Subtitles" <|
+            \() ->
+                Media.Track.trackKindToString Media.Track.Subtitles
+                    |> Expect.equal "subtitles"
+        , test "trackKindToString Captions" <|
+            \() ->
+                Media.Track.trackKindToString Media.Track.Captions
+                    |> Expect.equal "captions"
+        , test "trackKindToString Descriptions" <|
+            \() ->
+                Media.Track.trackKindToString Media.Track.Descriptions
+                    |> Expect.equal "descriptions"
+        , test "trackKindToString Chapters" <|
+            \() ->
+                Media.Track.trackKindToString Media.Track.Chapters
+                    |> Expect.equal "chapters"
+        , test "trackKindToString Metadata" <|
+            \() ->
+                Media.Track.trackKindToString Media.Track.Metadata
+                    |> Expect.equal "metadata"
+        , test "trackModeToString Disabled" <|
+            \() ->
+                Media.Track.trackModeToString Media.Track.Disabled
+                    |> Expect.equal "disabled"
+        , test "trackModeToString Hidden" <|
+            \() ->
+                Media.Track.trackModeToString Media.Track.Hidden
+                    |> Expect.equal "hidden"
+        , test "trackModeToString Showing" <|
+            \() ->
+                Media.Track.trackModeToString Media.Track.Showing
+                    |> Expect.equal "showing"
+        ]
+
+
+
+-- SESSION
+
+
+sessionTests : Test
+sessionTests =
+    describe "Media.Session"
+        [ test "playbackStateToString Playing" <|
+            \() ->
+                Media.Session.playbackStateToString Media.Session.Playing
+                    |> Expect.equal "playing"
+        , test "playbackStateToString Paused" <|
+            \() ->
+                Media.Session.playbackStateToString Media.Session.Paused
+                    |> Expect.equal "paused"
+        , test "playbackStateToString SessionNone" <|
+            \() ->
+                Media.Session.playbackStateToString Media.Session.SessionNone
+                    |> Expect.equal "none"
+        , test "sessionActionToString ActionPlay" <|
+            \() ->
+                Media.Session.sessionActionToString Media.Session.ActionPlay
+                    |> Expect.equal "play"
+        , test "sessionActionToString ActionPause" <|
+            \() ->
+                Media.Session.sessionActionToString Media.Session.ActionPause
+                    |> Expect.equal "pause"
+        , test "sessionActionToString ActionSeekBackward" <|
+            \() ->
+                Media.Session.sessionActionToString (Media.Session.ActionSeekBackward 10)
+                    |> Expect.equal "seekbackward"
+        , test "sessionActionToString ActionSeekForward" <|
+            \() ->
+                Media.Session.sessionActionToString (Media.Session.ActionSeekForward 15)
+                    |> Expect.equal "seekforward"
+        , test "sessionActionToString ActionPreviousTrack" <|
+            \() ->
+                Media.Session.sessionActionToString Media.Session.ActionPreviousTrack
+                    |> Expect.equal "previoustrack"
+        , test "sessionActionToString ActionNextTrack" <|
+            \() ->
+                Media.Session.sessionActionToString Media.Session.ActionNextTrack
+                    |> Expect.equal "nexttrack"
+        , test "sessionActionToString ActionStop" <|
+            \() ->
+                Media.Session.sessionActionToString Media.Session.ActionStop
+                    |> Expect.equal "stop"
+        , test "sessionActionToString ActionSeekTo" <|
+            \() ->
+                Media.Session.sessionActionToString (Media.Session.ActionSeekTo 42.5)
+                    |> Expect.equal "seekto"
+        ]
+
+
+
+-- EVENTS
+
+
+eventsTests : Test
+eventsTests =
+    describe "Media.Events"
+        [ test "onPlay creates an attribute" <|
+            \() ->
+                let
+                    attr = Media.Events.onPlay ()
+                in
+                Expect.pass
+        , test "onPause creates an attribute" <|
+            \() ->
+                let
+                    attr = Media.Events.onPause ()
+                in
+                Expect.pass
+        , test "onEnded creates an attribute" <|
+            \() ->
+                let
+                    attr = Media.Events.onEnded ()
+                in
+                Expect.pass
+        , test "onTimeUpdate creates an attribute" <|
+            \() ->
+                let
+                    attr = Media.Events.onTimeUpdate (\_ -> ())
+                in
+                Expect.pass
+        , test "onLoadedMetadata creates an attribute" <|
+            \() ->
+                let
+                    attr = Media.Events.onLoadedMetadata (\_ -> ())
+                in
+                Expect.pass
+        , test "onError creates an attribute" <|
+            \() ->
+                let
+                    attr = Media.Events.onError (\_ -> ())
+                in
+                Expect.pass
+        , test "onProgress creates an attribute" <|
+            \() ->
+                let
+                    attr = Media.Events.onProgress (\_ -> ())
+                in
+                Expect.pass
+        , test "onVolumeChange creates an attribute" <|
+            \() ->
+                let
+                    attr = Media.Events.onVolumeChange (\_ -> ())
+                in
+                Expect.pass
+        , test "onSeeking creates an attribute" <|
+            \() ->
+                let
+                    attr = Media.Events.onSeeking (\_ -> ())
+                in
+                Expect.pass
+        , test "onSeeked creates an attribute" <|
+            \() ->
+                let
+                    attr = Media.Events.onSeeked (\_ -> ())
+                in
+                Expect.pass
+        , test "onDurationChange creates an attribute" <|
+            \() ->
+                let
+                    attr = Media.Events.onDurationChange (\_ -> ())
+                in
+                Expect.pass
+        , test "onCanPlay creates an attribute" <|
+            \() ->
+                let
+                    attr = Media.Events.onCanPlay ()
+                in
+                Expect.pass
+        , test "onCanPlayThrough creates an attribute" <|
+            \() ->
+                let
+                    attr = Media.Events.onCanPlayThrough ()
+                in
+                Expect.pass
+        , test "onWaiting creates an attribute" <|
+            \() ->
+                let
+                    attr = Media.Events.onWaiting ()
+                in
+                Expect.pass
+        , test "onRateChange creates an attribute" <|
+            \() ->
+                let
+                    attr = Media.Events.onRateChange (\_ -> ())
+                in
+                Expect.pass
+        , test "onStalled creates an attribute" <|
+            \() ->
+                let
+                    attr = Media.Events.onStalled ()
+                in
+                Expect.pass
+        ]

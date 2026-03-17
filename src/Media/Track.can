@@ -1,0 +1,200 @@
+module Media.Track exposing
+    ( TrackKind(..)
+    , TrackMode(..)
+    , TrackIndex(..)
+    , Cue
+    , TrackConfig
+    , track
+    , addTrack
+    , addCue
+    , removeCue
+    , setTrackMode
+    , getTrackCount
+    , trackKindToString
+    , trackModeToString
+    )
+
+
+{-| Text track and subtitle management.
+
+Create, add, and control text tracks (subtitles, captions, descriptions,
+chapters). VTT cue construction.
+
+# Types
+@docs TrackKind, TrackMode, TrackIndex, Cue, TrackConfig
+
+# HTML Element
+@docs track
+
+# Track Management
+@docs addTrack, addCue, removeCue, setTrackMode, getTrackCount
+
+# Utilities
+@docs trackKindToString, trackModeToString
+
+-}
+
+
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Media exposing (MediaId, Error)
+import Task exposing (Task)
+
+foreign import javascript "external/media.js" as MediaFFI
+
+
+{-| The kind of text track. -}
+type TrackKind
+    = Subtitles
+    | Captions
+    | Descriptions
+    | Chapters
+    | Metadata
+
+
+{-| The display mode of a text track. -}
+type TrackMode
+    = Disabled
+    | Hidden
+    | Showing
+
+
+{-| A text track identifier (index in the track list). -}
+type TrackIndex
+    = TrackIndex Int
+
+
+{-| A single subtitle or caption cue with start time, end time, and text. -}
+type alias Cue =
+    { startTime : Float
+    , endTime : Float
+    , text : String
+    }
+
+
+{-| Configuration for adding a track element via HTML. -}
+type alias TrackConfig =
+    { kind : TrackKind
+    , src : String
+    , srclang : String
+    , label : String
+    , isDefault : Bool
+    }
+
+
+{-| Create a `<track>` element for use as a child of audio or video.
+
+    Media.Track.track
+        { kind = Subtitles
+        , src = "subs-en.vtt"
+        , srclang = "en"
+        , label = "English"
+        , isDefault = True
+        }
+
+-}
+track : TrackConfig -> Html msg
+track config =
+    let
+        baseAttrs =
+            [ Attr.attribute "kind" (trackKindToString config.kind)
+            , Attr.attribute "src" config.src
+            , Attr.attribute "srclang" config.srclang
+            , Attr.attribute "label" config.label
+            ]
+
+        allAttrs =
+            if config.isDefault then
+                baseAttrs ++ [ Attr.attribute "default" "" ]
+            else
+                baseAttrs
+    in
+    Html.node "track" allAttrs []
+
+
+{-| Add a text track programmatically to a media element.
+Returns the index of the newly created track.
+
+    Media.Track.addTrack model.mediaId Subtitles "English" "en"
+        |> Task.attempt GotTrackIndex
+
+-}
+addTrack : MediaId -> TrackKind -> String -> String -> Task Error TrackIndex
+addTrack mediaId kind label language =
+    MediaFFI.addTrack (Media.unwrapId mediaId) (trackKindToString kind) label language
+
+
+{-| Add a cue to an existing text track.
+
+    Media.Track.addCue model.mediaId trackIndex
+        { startTime = 0.0, endTime = 5.0, text = "Hello!" }
+
+-}
+addCue : MediaId -> TrackIndex -> Cue -> Cmd msg
+addCue mediaId (TrackIndex idx) cue =
+    MediaFFI.addCueCmd Task.perform (Media.unwrapId mediaId) idx cue.startTime cue.endTime cue.text
+
+
+{-| Remove a cue from a text track by its index within the track.
+
+    Media.Track.removeCue model.mediaId trackIndex 0
+
+-}
+removeCue : MediaId -> TrackIndex -> Int -> Cmd msg
+removeCue mediaId (TrackIndex idx) cueIdx =
+    MediaFFI.removeCueCmd Task.perform (Media.unwrapId mediaId) idx cueIdx
+
+
+{-| Set the display mode of a text track.
+
+    Media.Track.setTrackMode model.mediaId trackIndex Media.Track.Showing
+
+-}
+setTrackMode : MediaId -> TrackIndex -> TrackMode -> Cmd msg
+setTrackMode mediaId (TrackIndex idx) mode =
+    MediaFFI.setTrackModeCmd Task.perform (Media.unwrapId mediaId) idx (trackModeToString mode)
+
+
+{-| Get the number of text tracks on a media element.
+
+    Media.Track.getTrackCount model.mediaId
+        |> Task.attempt GotCount
+
+-}
+getTrackCount : MediaId -> Task Error Int
+getTrackCount mediaId =
+    MediaFFI.getTrackCount (Media.unwrapId mediaId)
+
+
+{-| Convert a TrackKind to its HTML attribute string. -}
+trackKindToString : TrackKind -> String
+trackKindToString kind =
+    case kind of
+        Subtitles ->
+            "subtitles"
+
+        Captions ->
+            "captions"
+
+        Descriptions ->
+            "descriptions"
+
+        Chapters ->
+            "chapters"
+
+        Metadata ->
+            "metadata"
+
+
+{-| Convert a TrackMode to its CSS mode string. -}
+trackModeToString : TrackMode -> String
+trackModeToString mode =
+    case mode of
+        Disabled ->
+            "disabled"
+
+        Hidden ->
+            "hidden"
+
+        Showing ->
+            "showing"

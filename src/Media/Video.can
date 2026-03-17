@@ -1,0 +1,229 @@
+module Media.Video exposing
+    ( video
+    , poster
+    , width
+    , height
+    , playsInline
+    , disablePictureInPicture
+    , sources
+    , requestFullscreen
+    , exitFullscreen
+    , isFullscreen
+    , enterPictureInPicture
+    , exitPictureInPicture
+    , isPictureInPictureSupported
+    )
+
+
+{-| Video-specific element construction and attributes.
+
+Provides the `video` HTML element constructor, video-specific attributes
+(poster, dimensions, PiP settings), fullscreen control, and
+Picture-in-Picture support.
+
+# Element
+@docs video
+
+# Attributes
+@docs poster, width, height, playsInline, disablePictureInPicture
+
+# Sources
+@docs sources
+
+# Fullscreen
+@docs requestFullscreen, exitFullscreen, isFullscreen
+
+# Picture-in-Picture
+@docs enterPictureInPicture, exitPictureInPicture, isPictureInPictureSupported
+
+-}
+
+
+import Html exposing (Html, Attribute)
+import Html.Attributes as Attr
+import Media exposing (MediaId(..), Source, Error)
+import Task exposing (Task)
+
+foreign import javascript "external/media.js" as MediaFFI
+
+
+{-| Create a `<video>` element with the given MediaId, attributes, and
+child elements. The MediaId is used as the DOM id for Cmd targeting.
+
+    Media.Video.video (Media.id "my-video")
+        [ Media.controls True
+        , Media.Video.poster "thumbnail.jpg"
+        , Media.Video.width 1280
+        , Media.Video.height 720
+        ]
+        []
+
+-}
+video : MediaId -> List (Attribute msg) -> List (Html msg) -> Html msg
+video mediaId attrs children =
+    Html.node "video"
+        (Attr.id (Media.unwrapId mediaId) :: attrs)
+        children
+
+
+{-| Set the poster image URL displayed before playback starts.
+
+    Media.Video.poster "thumbnail.jpg"
+
+-}
+poster : String -> Attribute msg
+poster url =
+    Attr.attribute "poster" url
+
+
+{-| Set the video width in pixels.
+
+    Media.Video.width 1280
+
+-}
+width : Int -> Attribute msg
+width val =
+    Attr.width val
+
+
+{-| Set the video height in pixels.
+
+    Media.Video.height 720
+
+-}
+height : Int -> Attribute msg
+height val =
+    Attr.height val
+
+
+{-| Whether the video should play inline on mobile instead of
+entering fullscreen automatically.
+
+    Media.Video.playsInline True
+
+-}
+playsInline : Bool -> Attribute msg
+playsInline val =
+    if val then
+        Attr.attribute "playsinline" ""
+    else
+        Attr.class ""
+
+
+{-| Disable Picture-in-Picture for this video element.
+
+    Media.Video.disablePictureInPicture True
+
+-}
+disablePictureInPicture : Bool -> Attribute msg
+disablePictureInPicture val =
+    if val then
+        Attr.attribute "disablepictureinpicture" ""
+    else
+        Attr.class ""
+
+
+{-| Create `<source>` child elements for multiple video formats.
+The browser will try each source in order until it finds one it can play.
+
+    Media.Video.sources
+        [ Media.sourceWithType "movie.webm" "video/webm"
+        , Media.sourceWithType "movie.mp4" "video/mp4"
+        ]
+
+-}
+sources : List Source -> List (Html msg)
+sources srcs =
+    List.map sourceToHtml srcs
+
+
+{-| Convert a single Source to an HTML source element. -}
+sourceToHtml : Source -> Html msg
+sourceToHtml s =
+    let
+        baseAttrs =
+            [ Attr.attribute "src" s.url ]
+
+        allAttrs =
+            case s.mimeType of
+                Just mime ->
+                    baseAttrs ++ [ Attr.attribute "type" mime ]
+
+                Nothing ->
+                    baseAttrs
+    in
+    Html.node "source" allAttrs []
+
+
+
+-- FULLSCREEN
+
+
+{-| Request fullscreen for the video element.
+
+    Media.Video.requestFullscreen model.mediaId
+
+-}
+requestFullscreen : MediaId -> Cmd msg
+requestFullscreen mediaId =
+    MediaFFI.requestFullscreenCmd Task.perform (Media.unwrapId mediaId)
+
+
+{-| Exit fullscreen mode.
+
+    Media.Video.exitFullscreen
+
+-}
+exitFullscreen : Cmd msg
+exitFullscreen =
+    MediaFFI.exitFullscreenCmd Task.perform
+
+
+{-| Check whether fullscreen is currently active.
+Returns True if any element is in fullscreen mode.
+
+    Media.Video.isFullscreen
+        |> Task.perform GotFullscreen
+
+-}
+isFullscreen : Task Never Bool
+isFullscreen =
+    MediaFFI.isFullscreen ()
+
+
+
+-- PICTURE-IN-PICTURE
+
+
+{-| Enter Picture-in-Picture mode for the video.
+Fails if PiP is not supported or not allowed.
+
+    Media.Video.enterPictureInPicture model.mediaId
+        |> Task.attempt PipResult
+
+-}
+enterPictureInPicture : MediaId -> Task Error ()
+enterPictureInPicture mediaId =
+    MediaFFI.enterPictureInPicture (Media.unwrapId mediaId)
+
+
+{-| Exit Picture-in-Picture mode.
+
+    Media.Video.exitPictureInPicture
+        |> Task.attempt PipExitResult
+
+-}
+exitPictureInPicture : Task Error ()
+exitPictureInPicture =
+    MediaFFI.exitPictureInPicture ()
+
+
+{-| Check whether Picture-in-Picture is supported by the browser.
+
+    Media.Video.isPictureInPictureSupported
+        |> Task.perform GotPipSupport
+
+-}
+isPictureInPictureSupported : Task Never Bool
+isPictureInPictureSupported =
+    MediaFFI.isPictureInPictureSupported ()
