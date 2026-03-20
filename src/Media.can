@@ -12,6 +12,7 @@ module Media exposing
     , id
     , source
     , sourceWithType
+    , sourceElement
     , src
     , autoplay
     , loop
@@ -25,6 +26,7 @@ module Media exposing
     , seek
     , setVolume
     , setPlaybackRate
+    , setDefaultPlaybackRate
     , setMuted
     , setLoop
     , load
@@ -54,14 +56,14 @@ attributes. This is the primary import for most media applications.
 @docs Error, errorToString
 
 # Sources
-@docs Source, MimeType, source, sourceWithType
+@docs Source, MimeType, source, sourceWithType, sourceElement
 
 # Attributes
 @docs src, autoplay, loop, muted, preload, controls, crossorigin
 @docs Preload, CrossOrigin
 
 # Playback Commands
-@docs play, playCmd, pause, seek, setVolume, setPlaybackRate, setMuted, setLoop, load
+@docs play, playCmd, pause, seek, setVolume, setPlaybackRate, setDefaultPlaybackRate, setMuted, setLoop, load
 
 # State Query
 @docs getState
@@ -124,11 +126,15 @@ type alias State =
     , volume : Float
     , muted : Bool
     , playbackRate : Float
+    , defaultPlaybackRate : Float
     , buffered : List TimeRange
+    , seekable : List TimeRange
+    , played : List TimeRange
     , readyState : ReadyState
     , networkState : NetworkState
     , seeking : Bool
     , loop : Bool
+    , currentSrc : String
     }
 
 
@@ -168,11 +174,15 @@ defaultState =
     , volume = 1
     , muted = False
     , playbackRate = 1
+    , defaultPlaybackRate = 1
     , buffered = []
+    , seekable = []
+    , played = []
     , readyState = HaveNothing
     , networkState = NetworkEmpty
     , seeking = False
     , loop = False
+    , currentSrc = ""
     }
 
 
@@ -186,6 +196,7 @@ defaultState =
   - `Network` - A network error occurred while fetching.
   - `Decode` - The media data could not be decoded.
   - `SourceNotSupported` - No suitable source was found.
+  - `ElementNotFound` - No media element with the given ID exists in the DOM.
 
 -}
 type Error
@@ -193,6 +204,7 @@ type Error
     | Network
     | Decode
     | SourceNotSupported
+    | ElementNotFound
 
 
 {-| Convert an Error to a human-readable string. -}
@@ -210,6 +222,9 @@ errorToString err =
 
         SourceNotSupported ->
             "No supported media source found"
+
+        ElementNotFound ->
+            "Media element not found in DOM"
 
 
 
@@ -250,6 +265,30 @@ sourceWithType url mime =
     { url = url
     , mimeType = Just mime
     }
+
+
+{-| Convert a Source to an HTML `<source>` element.
+Used internally by Media.Audio.sources and Media.Video.sources, and available
+for custom media element construction.
+
+    Html.node "video" [] (List.map Media.sourceElement sources)
+
+-}
+sourceElement : Source -> Html.Html msg
+sourceElement s =
+    let
+        baseAttrs =
+            [ Attr.attribute "src" s.url ]
+
+        allAttrs =
+            case s.mimeType of
+                Just mime ->
+                    baseAttrs ++ [ Attr.attribute "type" mime ]
+
+                Nothing ->
+                    baseAttrs
+    in
+    Html.node "source" allAttrs []
 
 
 
@@ -405,6 +444,17 @@ setVolume mediaId vol =
 setPlaybackRate : MediaId -> Float -> Cmd msg
 setPlaybackRate mediaId rate =
     MediaFFI.setPlaybackRateCmd Task.perform (unwrapId mediaId) rate
+
+
+{-| Set the default playback rate — the rate used after `load()` is called.
+Persists across load cycles, enabling user-preference persistence.
+
+    Media.setDefaultPlaybackRate model.mediaId 1.5
+
+-}
+setDefaultPlaybackRate : MediaId -> Float -> Cmd msg
+setDefaultPlaybackRate mediaId rate =
+    MediaFFI.setDefaultPlaybackRateCmd Task.perform (unwrapId mediaId) rate
 
 
 {-| Mute or unmute the media.

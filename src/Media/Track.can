@@ -4,12 +4,15 @@ module Media.Track exposing
     , TrackIndex(..)
     , Cue
     , TrackConfig
+    , TrackInfo
     , track
     , addTrack
     , addCue
     , removeCue
     , setTrackMode
     , getTrackCount
+    , listTracks
+    , getActiveCues
     , trackKindToString
     , trackModeToString
     )
@@ -21,13 +24,14 @@ Create, add, and control text tracks (subtitles, captions, descriptions,
 chapters). VTT cue construction.
 
 # Types
-@docs TrackKind, TrackMode, TrackIndex, Cue, TrackConfig
+@docs TrackKind, TrackMode, TrackIndex, Cue, TrackConfig, TrackInfo
 
 # HTML Element
 @docs track
 
 # Track Management
 @docs addTrack, addCue, removeCue, setTrackMode, getTrackCount
+@docs listTracks, getActiveCues
 
 # Utilities
 @docs trackKindToString, trackModeToString
@@ -69,6 +73,17 @@ type alias Cue =
     { startTime : Float
     , endTime : Float
     , text : String
+    }
+
+
+{-| Metadata snapshot for an existing text track on a media element.
+Used as the element type in `listTracks`. -}
+type alias TrackInfo =
+    { index : TrackIndex
+    , kind : TrackKind
+    , label : String
+    , language : String
+    , mode : TrackMode
     }
 
 
@@ -164,6 +179,30 @@ setTrackMode mediaId (TrackIndex idx) mode =
 getTrackCount : MediaId -> Task Error Int
 getTrackCount mediaId =
     MediaFFI.getTrackCount (Media.unwrapId mediaId)
+
+
+{-| List all text tracks on a media element with their metadata.
+Essential for building subtitle-selection UIs.
+
+    Media.Track.listTracks model.mediaId
+        |> Task.attempt GotTracks
+
+-}
+listTracks : MediaId -> Task Error (List TrackInfo)
+listTracks mediaId =
+    MediaFFI.listTracksTask (Media.unwrapId mediaId)
+
+
+{-| Read the currently active cues for a specific text track.
+Use this to display subtitle text in a custom UI.
+
+    Media.Track.getActiveCues model.mediaId trackIndex
+        |> Task.attempt GotCues
+
+-}
+getActiveCues : MediaId -> TrackIndex -> Task Error (List Cue)
+getActiveCues mediaId (TrackIndex idx) =
+    MediaFFI.getActiveCuesTask (Media.unwrapId mediaId) idx
 
 
 {-| Convert a TrackKind to its HTML attribute string. -}

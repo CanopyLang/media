@@ -15,6 +15,12 @@ module Media.Events exposing
     , onWaiting
     , onRateChange
     , onStalled
+    , onLoadStart
+    , onSuspend
+    , onAbort
+    , onEmptied
+    , onLoadedData
+    , onPlaying
     )
 
 
@@ -26,6 +32,7 @@ to extract typed state information.
 
 # Simple Events
 @docs onPlay, onPause, onEnded, onCanPlay, onCanPlayThrough, onWaiting, onStalled
+@docs onLoadStart, onSuspend, onAbort, onEmptied, onLoadedData, onPlaying
 
 # Data Events
 @docs onTimeUpdate, onLoadedMetadata, onError, onProgress
@@ -37,6 +44,7 @@ to extract typed state information.
 import Html exposing (Attribute)
 import Html.Events as Events
 import Json.Decode as Decode
+import Media exposing (Error(..))
 
 
 {-| Handle the "play" event: fired when playback starts.
@@ -80,7 +88,8 @@ onTimeUpdate toMsg =
 
 
 {-| Handle the "loadedmetadata" event: fired when the browser has loaded
-enough metadata to know duration, dimensions, etc. Provides the duration. -}
+enough metadata to know duration, dimensions, etc. Provides the duration.
+NaN (before metadata loads) is decoded as 0. -}
 onLoadedMetadata : (Float -> msg) -> Attribute msg
 onLoadedMetadata toMsg =
     Events.on "loadedmetadata"
@@ -88,13 +97,12 @@ onLoadedMetadata toMsg =
 
 
 {-| Handle the "error" event: fired when loading or playback fails.
-Provides the error code as an integer (1=ABORTED, 2=NETWORK, 3=DECODE, 4=SRC_NOT_SUPPORTED). -}
-onError : (Int -> msg) -> Attribute msg
+Provides a typed Error value. A null error object (unknown failure) is
+decoded as Network. -}
+onError : (Error -> msg) -> Attribute msg
 onError toMsg =
     Events.on "error"
-        (Decode.at [ "target", "error", "code" ] Decode.int
-            |> Decode.map toMsg
-        )
+        (decodeError |> Decode.map toMsg)
 
 
 {-| Handle the "progress" event: fired periodically as the browser
@@ -108,12 +116,14 @@ onProgress toMsg =
 
 
 {-| Handle the "volumechange" event: fired when volume or muted state
-changes. Provides the new volume level (0.0 to 1.0). -}
-onVolumeChange : (Float -> msg) -> Attribute msg
+changes. Provides both the new volume level (0.0 to 1.0) and the muted flag,
+since muting does not change the volume value. -}
+onVolumeChange : (Float -> Bool -> msg) -> Attribute msg
 onVolumeChange toMsg =
     Events.on "volumechange"
-        (Decode.at [ "target", "volume" ] Decode.float
-            |> Decode.map toMsg
+        (Decode.map2 toMsg
+            (Decode.at [ "target", "volume" ] Decode.float)
+            (Decode.at [ "target", "muted" ] Decode.bool)
         )
 
 
@@ -138,7 +148,8 @@ onSeeked toMsg =
 
 
 {-| Handle the "durationchange" event: fired when the duration becomes
-known or changes (e.g., live streams). Provides the new duration. -}
+known or changes (e.g., live streams). Provides the new duration.
+NaN (before metadata loads) is decoded as 0. -}
 onDurationChange : (Float -> msg) -> Attribute msg
 onDurationChange toMsg =
     Events.on "durationchange"
@@ -183,11 +194,91 @@ onStalled msg =
     Events.on "stalled" (Decode.succeed msg)
 
 
+{-| Handle the "loadstart" event: fired when the browser starts looking
+for the media data. -}
+onLoadStart : msg -> Attribute msg
+onLoadStart msg =
+    Events.on "loadstart" (Decode.succeed msg)
+
+
+{-| Handle the "suspend" event: fired when media data loading has been
+suspended (not necessarily an error). -}
+onSuspend : msg -> Attribute msg
+onSuspend msg =
+    Events.on "suspend" (Decode.succeed msg)
+
+
+{-| Handle the "abort" event: fired when media loading is aborted before
+it is complete (and not due to an error). -}
+onAbort : msg -> Attribute msg
+onAbort msg =
+    Events.on "abort" (Decode.succeed msg)
+
+
+{-| Handle the "emptied" event: fired when the media resource becomes
+empty, for example after load() is called. -}
+onEmptied : msg -> Attribute msg
+onEmptied msg =
+    Events.on "emptied" (Decode.succeed msg)
+
+
+{-| Handle the "loadeddata" event: fired when the first frame of the
+media has finished loading. -}
+onLoadedData : msg -> Attribute msg
+onLoadedData msg =
+    Events.on "loadeddata" (Decode.succeed msg)
+
+
+{-| Handle the "playing" event: fired when playback starts or resumes
+after being paused or stalled. -}
+onPlaying : msg -> Attribute msg
+onPlaying msg =
+    Events.on "playing" (Decode.succeed msg)
+
+
 
 -- HELPERS
 
 
-{-| Decode the duration from a media event target, handling NaN as 0. -}
+{-| Decode the duration from a media event target.
+NaN (serialized as null in JS→JSON) is decoded as 0 to handle the state
+before metadata has loaded. -}
 decodeDuration : Decode.Decoder Float
 decodeDuration =
-    Decode.at [ "target", "duration" ] Decode.float
+    Decode.at [ "target", "duration" ]
+        (Decode.oneOf [ Decode.float, Decode.null 0.0 ])
+
+
+{-| Decode the error object from a media error event, returning a typed Error.
+A null error object (browser did not populate it) falls back to Network as a
+semantically neutral "something failed, unknown what" value. -}
+decodeError : Decode.Decoder Error
+decodeError =
+    Decode.at [ "target", "error" ]
+        (Decode.oneOf
+            [ Decode.null Network
+            , Decode.map errorFromCode (Decode.field "code" Decode.int)
+            ]
+        )
+
+
+{-| Map an HTMLMediaError code integer to a typed Error.
+Codes follow the HTML5 spec: 1=MEDIA_ERR_ABORTED, 2=MEDIA_ERR_NETWORK,
+3=MEDIA_ERR_DECODE, 4=MEDIA_ERR_SRC_NOT_SUPPORTED. -}
+errorFromCode : Int -> Error
+errorFromCode code =
+    case code of
+        1 ->
+            Aborted
+
+        2 ->
+            Network
+
+        3 ->
+            Decode
+
+        4 ->
+            SourceNotSupported
+
+        _ ->
+            Network

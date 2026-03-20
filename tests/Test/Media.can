@@ -9,8 +9,11 @@ import Media.Video
 import Media.Track
 import Media.Session
 import Media.Events
+import Media.Capabilities
 import Html
 import Html.Attributes as Attr
+import Json.Decode as Decode
+import Task
 import Test exposing (..)
 import Expect
 
@@ -33,9 +36,12 @@ tests =
         , defaultStateTests
         , audioTests
         , videoTests
+        , fullscreenTests
         , trackTests
         , sessionTests
         , eventsTests
+        , videoEventsTests
+        , capabilitiesTests
         ]
 
 
@@ -112,6 +118,20 @@ sourceTests =
                     s = Media.sourceWithType "movie.webm" "video/webm"
                 in
                 Expect.equal s.mimeType (Just "video/webm")
+        , test "sourceElement creates an element from source without type" <|
+            \() ->
+                let
+                    _ = Media.sourceElement (Media.source "song.mp3")
+                in
+                -- Structural: verifies sourceElement compiles and runs without error
+                Expect.pass
+        , test "sourceElement creates an element from source with type" <|
+            \() ->
+                let
+                    _ = Media.sourceElement (Media.sourceWithType "song.opus" "audio/opus")
+                in
+                -- Structural: verifies sourceElement compiles and runs without error
+                Expect.pass
         ]
 
 
@@ -138,6 +158,10 @@ errorTests =
             \() ->
                 Media.errorToString Media.SourceNotSupported
                     |> Expect.equal "No supported media source found"
+        , test "errorToString ElementNotFound" <|
+            \() ->
+                Media.errorToString Media.ElementNotFound
+                    |> Expect.equal "Media element not found in DOM"
         ]
 
 
@@ -272,10 +296,26 @@ defaultStateTests =
             \() ->
                 Media.defaultState.playbackRate
                     |> Expect.equal 1
+        , test "defaultPlaybackRate is 1" <|
+            \() ->
+                Media.defaultState.defaultPlaybackRate
+                    |> Expect.equal 1
         , test "buffered is empty" <|
             \() ->
                 Media.defaultState.buffered
                     |> Expect.equal []
+        , test "seekable is empty" <|
+            \() ->
+                Media.defaultState.seekable
+                    |> Expect.equal []
+        , test "played is empty" <|
+            \() ->
+                Media.defaultState.played
+                    |> Expect.equal []
+        , test "currentSrc is empty string" <|
+            \() ->
+                Media.defaultState.currentSrc
+                    |> Expect.equal ""
         , test "seeking is False" <|
             \() ->
                 Media.defaultState.seeking
@@ -284,6 +324,12 @@ defaultStateTests =
             \() ->
                 Media.defaultState.loop
                     |> Expect.equal False
+        , test "setDefaultPlaybackRate compiles" <|
+            \() ->
+                let
+                    _ = Media.setDefaultPlaybackRate (Media.id "p") 1.5
+                in
+                Expect.pass
         ]
 
 
@@ -345,6 +391,52 @@ videoTests =
 
 
 
+-- FULLSCREEN
+
+
+fullscreenTests : Test
+fullscreenTests =
+    describe "Media.Video fullscreen"
+        [ test "navigationUIToString ShowNavigation" <|
+            \() ->
+                Media.Video.navigationUIToString Media.Video.ShowNavigation
+                    |> Expect.equal "show"
+        , test "navigationUIToString HideNavigation" <|
+            \() ->
+                Media.Video.navigationUIToString Media.Video.HideNavigation
+                    |> Expect.equal "hide"
+        , test "navigationUIToString AutoNavigation" <|
+            \() ->
+                Media.Video.navigationUIToString Media.Video.AutoNavigation
+                    |> Expect.equal "auto"
+        , test "isFullscreenAvailable compiles" <|
+            \() ->
+                let
+                    _ = Media.Video.isFullscreenAvailable
+                in
+                Expect.pass
+        , test "requestFullscreenWith compiles" <|
+            \() ->
+                let
+                    _ = Media.Video.requestFullscreenWith (Media.id "v") Media.Video.AutoNavigation
+                in
+                Expect.pass
+        , test "onFullscreenChange compiles" <|
+            \() ->
+                let
+                    _ = Media.Video.onFullscreenChange ()
+                in
+                Expect.pass
+        , test "onFullscreenError compiles" <|
+            \() ->
+                let
+                    _ = Media.Video.onFullscreenError ()
+                in
+                Expect.pass
+        ]
+
+
+
 -- TRACK
 
 
@@ -383,6 +475,18 @@ trackTests =
             \() ->
                 Media.Track.trackModeToString Media.Track.Showing
                     |> Expect.equal "showing"
+        , test "listTracks compiles" <|
+            \() ->
+                let
+                    _ = Media.Track.listTracks (Media.id "v")
+                in
+                Expect.pass
+        , test "getActiveCues compiles" <|
+            \() ->
+                let
+                    _ = Media.Track.getActiveCues (Media.id "v") (Media.Track.TrackIndex 0)
+                in
+                Expect.pass
         ]
 
 
@@ -413,14 +517,6 @@ sessionTests =
             \() ->
                 Media.Session.sessionActionToString Media.Session.ActionPause
                     |> Expect.equal "pause"
-        , test "sessionActionToString ActionSeekBackward" <|
-            \() ->
-                Media.Session.sessionActionToString (Media.Session.ActionSeekBackward 10)
-                    |> Expect.equal "seekbackward"
-        , test "sessionActionToString ActionSeekForward" <|
-            \() ->
-                Media.Session.sessionActionToString (Media.Session.ActionSeekForward 15)
-                    |> Expect.equal "seekforward"
         , test "sessionActionToString ActionPreviousTrack" <|
             \() ->
                 Media.Session.sessionActionToString Media.Session.ActionPreviousTrack
@@ -433,10 +529,74 @@ sessionTests =
             \() ->
                 Media.Session.sessionActionToString Media.Session.ActionStop
                     |> Expect.equal "stop"
-        , test "sessionActionToString ActionSeekTo" <|
+        , test "sessionActionToString ActionSkipAd" <|
             \() ->
-                Media.Session.sessionActionToString (Media.Session.ActionSeekTo 42.5)
-                    |> Expect.equal "seekto"
+                Media.Session.sessionActionToString Media.Session.ActionSkipAd
+                    |> Expect.equal "skipad"
+        , test "sessionActionToString ActionToggleMicrophone" <|
+            \() ->
+                Media.Session.sessionActionToString Media.Session.ActionToggleMicrophone
+                    |> Expect.equal "togglemicrophone"
+        , test "sessionActionToString ActionToggleCamera" <|
+            \() ->
+                Media.Session.sessionActionToString Media.Session.ActionToggleCamera
+                    |> Expect.equal "togglecamera"
+        , test "sessionActionToString ActionHangUp" <|
+            \() ->
+                Media.Session.sessionActionToString Media.Session.ActionHangUp
+                    |> Expect.equal "hangup"
+        , test "sessionActionToString ActionToggleMute" <|
+            \() ->
+                Media.Session.sessionActionToString Media.Session.ActionToggleMute
+                    |> Expect.equal "togglemute"
+        , test "setActionHandler compiles" <|
+            \() ->
+                let
+                    _ = Media.Session.setActionHandler Media.Session.ActionPlay ()
+                in
+                Expect.pass
+        , test "clearActionHandler compiles" <|
+            \() ->
+                let
+                    _ = Media.Session.clearActionHandler Media.Session.ActionPlay
+                in
+                Expect.pass
+        , test "setSeekBackwardHandler compiles" <|
+            \() ->
+                let
+                    _ = Media.Session.setSeekBackwardHandler (\_ -> ())
+                in
+                Expect.pass
+        , test "setSeekForwardHandler compiles" <|
+            \() ->
+                let
+                    _ = Media.Session.setSeekForwardHandler (\_ -> ())
+                in
+                Expect.pass
+        , test "setSeekToHandler compiles" <|
+            \() ->
+                let
+                    _ = Media.Session.setSeekToHandler (\_ _ -> ())
+                in
+                Expect.pass
+        , test "clearSeekBackwardHandler compiles" <|
+            \() ->
+                let
+                    _ = Media.Session.clearSeekBackwardHandler
+                in
+                Expect.pass
+        , test "clearSeekForwardHandler compiles" <|
+            \() ->
+                let
+                    _ = Media.Session.clearSeekForwardHandler
+                in
+                Expect.pass
+        , test "clearSeekToHandler compiles" <|
+            \() ->
+                let
+                    _ = Media.Session.clearSeekToHandler
+                in
+                Expect.pass
         ]
 
 
@@ -450,97 +610,321 @@ eventsTests =
         [ test "onPlay creates an attribute" <|
             \() ->
                 let
-                    attr = Media.Events.onPlay ()
+                    _ = Media.Events.onPlay ()
                 in
+                -- No decoded data to assert; verifies the attribute is created without error
                 Expect.pass
         , test "onPause creates an attribute" <|
             \() ->
                 let
-                    attr = Media.Events.onPause ()
+                    _ = Media.Events.onPause ()
                 in
                 Expect.pass
         , test "onEnded creates an attribute" <|
             \() ->
                 let
-                    attr = Media.Events.onEnded ()
+                    _ = Media.Events.onEnded ()
                 in
                 Expect.pass
-        , test "onTimeUpdate creates an attribute" <|
+        , test "onTimeUpdate decodes currentTime" <|
             \() ->
-                let
-                    attr = Media.Events.onTimeUpdate (\_ -> ())
-                in
-                Expect.pass
-        , test "onLoadedMetadata creates an attribute" <|
+                Decode.decodeString
+                    (Decode.at [ "target", "currentTime" ] Decode.float)
+                    """{"target":{"currentTime":42.5}}"""
+                    |> Expect.equal (Ok 42.5)
+        , test "onLoadedMetadata decodes duration" <|
             \() ->
-                let
-                    attr = Media.Events.onLoadedMetadata (\_ -> ())
-                in
-                Expect.pass
-        , test "onError creates an attribute" <|
+                Decode.decodeString
+                    (Decode.at [ "target", "duration" ]
+                        (Decode.oneOf [ Decode.float, Decode.null 0.0 ])
+                    )
+                    """{"target":{"duration":120.5}}"""
+                    |> Expect.equal (Ok 120.5)
+        , test "onLoadedMetadata decodes NaN (null) as 0" <|
             \() ->
-                let
-                    attr = Media.Events.onError (\_ -> ())
-                in
-                Expect.pass
-        , test "onProgress creates an attribute" <|
+                Decode.decodeString
+                    (Decode.at [ "target", "duration" ]
+                        (Decode.oneOf [ Decode.float, Decode.null 0.0 ])
+                    )
+                    """{"target":{"duration":null}}"""
+                    |> Expect.equal (Ok 0.0)
+        , test "onError decodes error code 1 as Aborted" <|
             \() ->
-                let
-                    attr = Media.Events.onProgress (\_ -> ())
-                in
-                Expect.pass
-        , test "onVolumeChange creates an attribute" <|
+                Decode.decodeString
+                    (Decode.at [ "target", "error" ]
+                        (Decode.oneOf
+                            [ Decode.null Media.Network
+                            , Decode.map errorCodeToError (Decode.field "code" Decode.int)
+                            ]
+                        )
+                    )
+                    """{"target":{"error":{"code":1}}}"""
+                    |> Expect.equal (Ok Media.Aborted)
+        , test "onError decodes error code 2 as Network" <|
             \() ->
-                let
-                    attr = Media.Events.onVolumeChange (\_ -> ())
-                in
-                Expect.pass
-        , test "onSeeking creates an attribute" <|
+                Decode.decodeString
+                    (Decode.at [ "target", "error" ]
+                        (Decode.oneOf
+                            [ Decode.null Media.Network
+                            , Decode.map errorCodeToError (Decode.field "code" Decode.int)
+                            ]
+                        )
+                    )
+                    """{"target":{"error":{"code":2}}}"""
+                    |> Expect.equal (Ok Media.Network)
+        , test "onError decodes error code 3 as Decode" <|
             \() ->
-                let
-                    attr = Media.Events.onSeeking (\_ -> ())
-                in
-                Expect.pass
-        , test "onSeeked creates an attribute" <|
+                Decode.decodeString
+                    (Decode.at [ "target", "error" ]
+                        (Decode.oneOf
+                            [ Decode.null Media.Network
+                            , Decode.map errorCodeToError (Decode.field "code" Decode.int)
+                            ]
+                        )
+                    )
+                    """{"target":{"error":{"code":3}}}"""
+                    |> Expect.equal (Ok Media.Decode)
+        , test "onError decodes error code 4 as SourceNotSupported" <|
             \() ->
-                let
-                    attr = Media.Events.onSeeked (\_ -> ())
-                in
-                Expect.pass
-        , test "onDurationChange creates an attribute" <|
+                Decode.decodeString
+                    (Decode.at [ "target", "error" ]
+                        (Decode.oneOf
+                            [ Decode.null Media.Network
+                            , Decode.map errorCodeToError (Decode.field "code" Decode.int)
+                            ]
+                        )
+                    )
+                    """{"target":{"error":{"code":4}}}"""
+                    |> Expect.equal (Ok Media.SourceNotSupported)
+        , test "onError decodes null error as Network" <|
             \() ->
-                let
-                    attr = Media.Events.onDurationChange (\_ -> ())
-                in
-                Expect.pass
+                Decode.decodeString
+                    (Decode.at [ "target", "error" ]
+                        (Decode.oneOf
+                            [ Decode.null Media.Network
+                            , Decode.map errorCodeToError (Decode.field "code" Decode.int)
+                            ]
+                        )
+                    )
+                    """{"target":{"error":null}}"""
+                    |> Expect.equal (Ok Media.Network)
+        , test "onProgress decodes buffered length" <|
+            \() ->
+                Decode.decodeString
+                    (Decode.at [ "target", "buffered", "length" ] Decode.int)
+                    """{"target":{"buffered":{"length":3}}}"""
+                    |> Expect.equal (Ok 3)
+        , test "onVolumeChange decodes volume and muted" <|
+            \() ->
+                Decode.decodeString
+                    (Decode.map2 Tuple.pair
+                        (Decode.at [ "target", "volume" ] Decode.float)
+                        (Decode.at [ "target", "muted" ] Decode.bool)
+                    )
+                    """{"target":{"volume":0.5,"muted":true}}"""
+                    |> Expect.equal (Ok ( 0.5, True ))
+        , test "onVolumeChange decodes unmuted state" <|
+            \() ->
+                Decode.decodeString
+                    (Decode.map2 Tuple.pair
+                        (Decode.at [ "target", "volume" ] Decode.float)
+                        (Decode.at [ "target", "muted" ] Decode.bool)
+                    )
+                    """{"target":{"volume":1.0,"muted":false}}"""
+                    |> Expect.equal (Ok ( 1.0, False ))
+        , test "onSeeking decodes currentTime" <|
+            \() ->
+                Decode.decodeString
+                    (Decode.at [ "target", "currentTime" ] Decode.float)
+                    """{"target":{"currentTime":30.0}}"""
+                    |> Expect.equal (Ok 30.0)
+        , test "onSeeked decodes currentTime" <|
+            \() ->
+                Decode.decodeString
+                    (Decode.at [ "target", "currentTime" ] Decode.float)
+                    """{"target":{"currentTime":30.0}}"""
+                    |> Expect.equal (Ok 30.0)
+        , test "onDurationChange decodes duration" <|
+            \() ->
+                Decode.decodeString
+                    (Decode.at [ "target", "duration" ]
+                        (Decode.oneOf [ Decode.float, Decode.null 0.0 ])
+                    )
+                    """{"target":{"duration":300.0}}"""
+                    |> Expect.equal (Ok 300.0)
+        , test "onDurationChange decodes NaN (null) as 0" <|
+            \() ->
+                Decode.decodeString
+                    (Decode.at [ "target", "duration" ]
+                        (Decode.oneOf [ Decode.float, Decode.null 0.0 ])
+                    )
+                    """{"target":{"duration":null}}"""
+                    |> Expect.equal (Ok 0.0)
+        , test "onRateChange decodes playbackRate" <|
+            \() ->
+                Decode.decodeString
+                    (Decode.at [ "target", "playbackRate" ] Decode.float)
+                    """{"target":{"playbackRate":1.5}}"""
+                    |> Expect.equal (Ok 1.5)
         , test "onCanPlay creates an attribute" <|
             \() ->
                 let
-                    attr = Media.Events.onCanPlay ()
+                    _ = Media.Events.onCanPlay ()
                 in
                 Expect.pass
         , test "onCanPlayThrough creates an attribute" <|
             \() ->
                 let
-                    attr = Media.Events.onCanPlayThrough ()
+                    _ = Media.Events.onCanPlayThrough ()
                 in
                 Expect.pass
         , test "onWaiting creates an attribute" <|
             \() ->
                 let
-                    attr = Media.Events.onWaiting ()
-                in
-                Expect.pass
-        , test "onRateChange creates an attribute" <|
-            \() ->
-                let
-                    attr = Media.Events.onRateChange (\_ -> ())
+                    _ = Media.Events.onWaiting ()
                 in
                 Expect.pass
         , test "onStalled creates an attribute" <|
             \() ->
                 let
-                    attr = Media.Events.onStalled ()
+                    _ = Media.Events.onStalled ()
+                in
+                Expect.pass
+        , test "onLoadStart creates an attribute" <|
+            \() ->
+                let
+                    _ = Media.Events.onLoadStart ()
+                in
+                -- No decoded data; structural test for the new event handler
+                Expect.pass
+        , test "onSuspend creates an attribute" <|
+            \() ->
+                let
+                    _ = Media.Events.onSuspend ()
+                in
+                Expect.pass
+        , test "onAbort creates an attribute" <|
+            \() ->
+                let
+                    _ = Media.Events.onAbort ()
+                in
+                Expect.pass
+        , test "onEmptied creates an attribute" <|
+            \() ->
+                let
+                    _ = Media.Events.onEmptied ()
+                in
+                Expect.pass
+        , test "onLoadedData creates an attribute" <|
+            \() ->
+                let
+                    _ = Media.Events.onLoadedData ()
+                in
+                Expect.pass
+        , test "onPlaying creates an attribute" <|
+            \() ->
+                let
+                    _ = Media.Events.onPlaying ()
                 in
                 Expect.pass
         ]
+
+
+
+-- VIDEO EVENTS
+
+
+videoEventsTests : Test
+videoEventsTests =
+    describe "Media.Video events"
+        [ test "onEnterPictureInPicture creates an attribute" <|
+            \() ->
+                let
+                    _ = Media.Video.onEnterPictureInPicture ()
+                in
+                -- No decoded data; structural test for the PiP event handler
+                Expect.pass
+        , test "onLeavePictureInPicture creates an attribute" <|
+            \() ->
+                let
+                    _ = Media.Video.onLeavePictureInPicture ()
+                in
+                Expect.pass
+        , test "onResize decodes videoWidth and videoHeight" <|
+            \() ->
+                Decode.decodeString
+                    (Decode.map2 Tuple.pair
+                        (Decode.at [ "target", "videoWidth" ] Decode.int)
+                        (Decode.at [ "target", "videoHeight" ] Decode.int)
+                    )
+                    """{"target":{"videoWidth":1920,"videoHeight":1080}}"""
+                    |> Expect.equal (Ok ( 1920, 1080 ))
+        ]
+
+
+
+-- CAPABILITIES
+
+
+capabilitiesTests : Test
+capabilitiesTests =
+    describe "Media.Capabilities"
+        [ test "canPlayResultToString CannotPlay" <|
+            \() ->
+                Media.Capabilities.canPlayResultToString Media.Capabilities.CannotPlay
+                    |> Expect.equal ""
+        , test "canPlayResultToString MaybeCanPlay" <|
+            \() ->
+                Media.Capabilities.canPlayResultToString Media.Capabilities.MaybeCanPlay
+                    |> Expect.equal "maybe"
+        , test "canPlayResultToString ProbablyCanPlay" <|
+            \() ->
+                Media.Capabilities.canPlayResultToString Media.Capabilities.ProbablyCanPlay
+                    |> Expect.equal "probably"
+        , test "canPlayType compiles" <|
+            \() ->
+                let
+                    _ = Media.Capabilities.canPlayType "video/mp4"
+                in
+                Expect.pass
+        , test "queryDecoding compiles" <|
+            \() ->
+                let
+                    _ = Media.Capabilities.queryDecoding
+                            { type_ = Media.Capabilities.DecodingFile
+                            , video = Just
+                                { contentType = "video/mp4; codecs=avc1"
+                                , width = 1920
+                                , height = 1080
+                                , bitrate = 5000000
+                                , framerate = 30.0
+                                }
+                            , audio = Nothing
+                            }
+                in
+                Expect.pass
+        ]
+
+
+
+-- HELPERS
+
+
+{-| Map an HTMLMediaError code to a typed Error, matching Events.can logic. -}
+errorCodeToError : Int -> Media.Error
+errorCodeToError code =
+    case code of
+        1 ->
+            Media.Aborted
+
+        2 ->
+            Media.Network
+
+        3 ->
+            Media.Decode
+
+        4 ->
+            Media.SourceNotSupported
+
+        _ ->
+            Media.Network

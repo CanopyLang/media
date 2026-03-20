@@ -20,7 +20,7 @@ multiple `<source>` child elements for format fallback.
 
 import Html exposing (Html, Attribute)
 import Html.Attributes as Attr
-import Media exposing (MediaId(..), Source)
+import Media exposing (MediaId, Source)
 
 
 {-| Create an `<audio>` element with the given MediaId, attributes, and
@@ -54,22 +54,4 @@ The browser will try each source in order until it finds one it can play.
 -}
 sources : List Source -> List (Html msg)
 sources srcs =
-    List.map sourceToHtml srcs
-
-
-{-| Convert a single Source to an HTML source element. -}
-sourceToHtml : Source -> Html msg
-sourceToHtml s =
-    let
-        baseAttrs =
-            [ Attr.attribute "src" s.url ]
-
-        allAttrs =
-            case s.mimeType of
-                Just mime ->
-                    baseAttrs ++ [ Attr.attribute "type" mime ]
-
-                Nothing ->
-                    baseAttrs
-    in
-    Html.node "source" allAttrs []
+    List.map Media.sourceElement srcs

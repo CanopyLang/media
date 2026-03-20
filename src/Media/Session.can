@@ -7,6 +7,14 @@ module Media.Session exposing
     , clearMetadata
     , setPlaybackState
     , setPositionState
+    , setActionHandler
+    , clearActionHandler
+    , setSeekBackwardHandler
+    , setSeekForwardHandler
+    , setSeekToHandler
+    , clearSeekBackwardHandler
+    , clearSeekForwardHandler
+    , clearSeekToHandler
     , playbackStateToString
     , sessionActionToString
     )
@@ -16,7 +24,7 @@ module Media.Session exposing
 
 Set now-playing metadata for OS media controls (lock screens, notification
 centers, media key overlays). Report playback state and position for
-OS-level progress display.
+OS-level progress display. Register handlers for OS media key actions.
 
 # Types
 @docs MediaMetadata, Artwork, PlaybackState, SessionAction
@@ -26,6 +34,15 @@ OS-level progress display.
 
 # Playback State
 @docs setPlaybackState, setPositionState
+
+# Action Handlers
+@docs setActionHandler, clearActionHandler
+
+# Seek Handlers
+Seek actions carry OS-provided details that are unavailable via
+`setActionHandler`. Use these typed handlers to receive seek offsets and times.
+@docs setSeekBackwardHandler, setSeekForwardHandler, setSeekToHandler
+@docs clearSeekBackwardHandler, clearSeekForwardHandler, clearSeekToHandler
 
 # Utilities
 @docs playbackStateToString, sessionActionToString
@@ -62,16 +79,22 @@ type PlaybackState
     | SessionNone
 
 
-{-| Actions the OS can send to the web app via media keys and controls. -}
+{-| Actions the OS can send to the web app via media keys and controls.
+
+Seek actions (`seekbackward`, `seekforward`, `seekto`) carry OS-provided
+details. Use `setSeekBackwardHandler`, `setSeekForwardHandler`, and
+`setSeekToHandler` to receive those details. -}
 type SessionAction
     = ActionPlay
     | ActionPause
-    | ActionSeekBackward Float
-    | ActionSeekForward Float
     | ActionPreviousTrack
     | ActionNextTrack
     | ActionStop
-    | ActionSeekTo Float
+    | ActionSkipAd
+    | ActionToggleMicrophone
+    | ActionToggleCamera
+    | ActionHangUp
+    | ActionToggleMute
 
 
 {-| Set the media metadata displayed in OS media controls,
@@ -126,6 +149,81 @@ setPositionState config =
     MediaFFI.setPositionStateCmd Task.perform config.duration config.playbackRate config.position
 
 
+{-| Register a handler for an OS media action (play button, pause, next track, etc.).
+Overwrites any previously registered handler for the same action.
+The msg is dispatched when the OS fires the action.
+
+    Media.Session.setActionHandler Media.Session.ActionPlay PlayPressed
+
+-}
+setActionHandler : SessionAction -> msg -> Cmd msg
+setActionHandler action msg =
+    MediaFFI.setActionHandlerCmd Task.perform (sessionActionToString action) msg
+
+
+{-| Deregister a previously set action handler, so the OS no longer
+shows or activates the corresponding control.
+
+    Media.Session.clearActionHandler Media.Session.ActionNextTrack
+
+-}
+clearActionHandler : SessionAction -> Cmd msg
+clearActionHandler action =
+    MediaFFI.clearActionHandlerCmd Task.perform (sessionActionToString action)
+
+
+{-| Register a handler for the OS seekbackward action.
+The OS provides `seekOffset` (seconds to seek back, defaults to 10.0 if unspecified).
+
+    Media.Session.setSeekBackwardHandler (\offset -> SeekBackward offset)
+
+-}
+setSeekBackwardHandler : (Float -> msg) -> Cmd msg
+setSeekBackwardHandler toMsg =
+    MediaFFI.setSeekBackwardHandlerCmd Task.perform toMsg
+
+
+{-| Register a handler for the OS seekforward action.
+The OS provides `seekOffset` (seconds to seek forward, defaults to 10.0 if unspecified).
+
+    Media.Session.setSeekForwardHandler (\offset -> SeekForward offset)
+
+-}
+setSeekForwardHandler : (Float -> msg) -> Cmd msg
+setSeekForwardHandler toMsg =
+    MediaFFI.setSeekForwardHandlerCmd Task.perform toMsg
+
+
+{-| Register a handler for the OS seekto action.
+Receives the target `seekTime` in seconds and a `fastSeek` flag indicating
+whether the OS prefers an imprecise but fast seek (true for scrubbing).
+
+    Media.Session.setSeekToHandler (\time fast -> SeekTo time fast)
+
+-}
+setSeekToHandler : (Float -> Bool -> msg) -> Cmd msg
+setSeekToHandler toMsg =
+    MediaFFI.setSeekToHandlerCmd Task.perform toMsg
+
+
+{-| Deregister the seekbackward handler. -}
+clearSeekBackwardHandler : Cmd msg
+clearSeekBackwardHandler =
+    MediaFFI.clearSeekBackwardHandlerCmd Task.perform
+
+
+{-| Deregister the seekforward handler. -}
+clearSeekForwardHandler : Cmd msg
+clearSeekForwardHandler =
+    MediaFFI.clearSeekForwardHandlerCmd Task.perform
+
+
+{-| Deregister the seekto handler. -}
+clearSeekToHandler : Cmd msg
+clearSeekToHandler =
+    MediaFFI.clearSeekToHandlerCmd Task.perform
+
+
 {-| Convert a PlaybackState to its string representation. -}
 playbackStateToString : PlaybackState -> String
 playbackStateToString state =
@@ -140,7 +238,7 @@ playbackStateToString state =
             "none"
 
 
-{-| Convert a SessionAction to a human-readable string description. -}
+{-| Convert a SessionAction to its Media Session API string. -}
 sessionActionToString : SessionAction -> String
 sessionActionToString action =
     case action of
@@ -149,12 +247,6 @@ sessionActionToString action =
 
         ActionPause ->
             "pause"
-
-        ActionSeekBackward _ ->
-            "seekbackward"
-
-        ActionSeekForward _ ->
-            "seekforward"
 
         ActionPreviousTrack ->
             "previoustrack"
@@ -165,5 +257,17 @@ sessionActionToString action =
         ActionStop ->
             "stop"
 
-        ActionSeekTo _ ->
-            "seekto"
+        ActionSkipAd ->
+            "skipad"
+
+        ActionToggleMicrophone ->
+            "togglemicrophone"
+
+        ActionToggleCamera ->
+            "togglecamera"
+
+        ActionHangUp ->
+            "hangup"
+
+        ActionToggleMute ->
+            "togglemute"

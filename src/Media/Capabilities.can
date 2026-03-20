@@ -1,0 +1,147 @@
+module Media.Capabilities exposing
+    ( CanPlayResult(..)
+    , DecodingType(..)
+    , VideoDecodingConfig
+    , AudioDecodingConfig
+    , DecodingConfig
+    , DecodingInfo
+    , canPlayType
+    , queryDecoding
+    , canPlayResultToString
+    )
+
+
+{-| Format and codec detection for media sources.
+
+Query the browser for format support before committing to a source.
+`canPlayType` provides a quick pre-flight check; `queryDecoding` gives
+richer information including smoothness and power efficiency, enabling
+quality-tier selection in adaptive players.
+
+# Types
+@docs CanPlayResult, DecodingType
+@docs VideoDecodingConfig, AudioDecodingConfig, DecodingConfig, DecodingInfo
+
+# Queries
+@docs canPlayType, queryDecoding
+
+# Utilities
+@docs canPlayResultToString
+
+-}
+
+
+import Task exposing (Task)
+
+foreign import javascript "external/media.js" as MediaFFI
+
+
+{-| The browser's answer to a `canPlayType` query.
+
+  - `CannotPlay` — the browser will not play this type (`""` response).
+  - `MaybeCanPlay` — the browser might be able to play this type (`"maybe"` response).
+  - `ProbablyCanPlay` — the browser is confident it can play this type (`"probably"` response).
+
+-}
+type CanPlayResult
+    = CannotPlay
+    | MaybeCanPlay
+    | ProbablyCanPlay
+
+
+{-| The context in which media will be decoded. -}
+type DecodingType
+    = DecodingFile
+    | DecodingMediaSource
+    | DecodingWebRTC
+
+
+{-| Configuration for video decoding capability queries. -}
+type alias VideoDecodingConfig =
+    { contentType : String
+    , width : Int
+    , height : Int
+    , bitrate : Int
+    , framerate : Float
+    }
+
+
+{-| Configuration for audio decoding capability queries. -}
+type alias AudioDecodingConfig =
+    { contentType : String
+    , channels : Int
+    , bitrate : Int
+    , samplerate : Int
+    }
+
+
+{-| A decoding capability query combining optional video and audio configs. -}
+type alias DecodingConfig =
+    { type_ : DecodingType
+    , video : Maybe VideoDecodingConfig
+    , audio : Maybe AudioDecodingConfig
+    }
+
+
+{-| The browser's decoding capability for a given configuration. -}
+type alias DecodingInfo =
+    { supported : Bool
+    , smooth : Bool
+    , powerEfficient : Bool
+    }
+
+
+{-| Query whether the browser can play the given MIME type.
+Creates a temporary `<video>` element internally; no media element ID is required.
+
+    Media.Capabilities.canPlayType "video/mp4; codecs=avc1"
+        |> Task.perform GotCanPlay
+
+-}
+canPlayType : String -> Task Never CanPlayResult
+canPlayType mimeType =
+    MediaFFI.canPlayTypeTask mimeType
+
+
+{-| Query the browser's decoding capabilities for a given configuration.
+Uses the Media Capabilities API (`navigator.mediaCapabilities.decodingInfo`).
+Falls back to `{ supported = False, smooth = False, powerEfficient = False }`
+if the API is unavailable, so the result type is `Task Never`.
+
+    Media.Capabilities.queryDecoding
+        { type_ = Media.Capabilities.DecodingFile
+        , video = Just
+            { contentType = "video/mp4; codecs=avc1"
+            , width = 1920
+            , height = 1080
+            , bitrate = 5000000
+            , framerate = 30.0
+            }
+        , audio = Nothing
+        }
+        |> Task.perform GotDecodingInfo
+
+-}
+queryDecoding : DecodingConfig -> Task Never DecodingInfo
+queryDecoding config =
+    MediaFFI.queryDecodingTask config
+
+
+{-| Convert a CanPlayResult to its browser string representation.
+
+    canPlayResultToString ProbablyCanPlay == "probably"
+    canPlayResultToString MaybeCanPlay    == "maybe"
+    canPlayResultToString CannotPlay      == ""
+
+-}
+canPlayResultToString : CanPlayResult -> String
+canPlayResultToString result =
+    case result of
+        CannotPlay ->
+            ""
+
+        MaybeCanPlay ->
+            "maybe"
+
+        ProbablyCanPlay ->
+            "probably"

@@ -6,12 +6,21 @@ module Media.Video exposing
     , playsInline
     , disablePictureInPicture
     , sources
+    , NavigationUI(..)
     , requestFullscreen
+    , requestFullscreenWith
     , exitFullscreen
     , isFullscreen
+    , isFullscreenAvailable
+    , onFullscreenChange
+    , onFullscreenError
     , enterPictureInPicture
     , exitPictureInPicture
     , isPictureInPictureSupported
+    , onEnterPictureInPicture
+    , onLeavePictureInPicture
+    , onResize
+    , navigationUIToString
     )
 
 
@@ -31,17 +40,23 @@ Picture-in-Picture support.
 @docs sources
 
 # Fullscreen
-@docs requestFullscreen, exitFullscreen, isFullscreen
+@docs NavigationUI, navigationUIToString
+@docs requestFullscreen, requestFullscreenWith, exitFullscreen
+@docs isFullscreen, isFullscreenAvailable
+@docs onFullscreenChange, onFullscreenError
 
 # Picture-in-Picture
 @docs enterPictureInPicture, exitPictureInPicture, isPictureInPictureSupported
+@docs onEnterPictureInPicture, onLeavePictureInPicture, onResize
 
 -}
 
 
 import Html exposing (Html, Attribute)
 import Html.Attributes as Attr
-import Media exposing (MediaId(..), Source, Error)
+import Html.Events as Events
+import Json.Decode as Decode
+import Media exposing (MediaId, Source, Error)
 import Task exposing (Task)
 
 foreign import javascript "external/media.js" as MediaFFI
@@ -107,7 +122,7 @@ playsInline val =
     if val then
         Attr.attribute "playsinline" ""
     else
-        Attr.class ""
+        Attr.classList []
 
 
 {-| Disable Picture-in-Picture for this video element.
@@ -120,7 +135,7 @@ disablePictureInPicture val =
     if val then
         Attr.attribute "disablepictureinpicture" ""
     else
-        Attr.class ""
+        Attr.classList []
 
 
 {-| Create `<source>` child elements for multiple video formats.
@@ -134,29 +149,19 @@ The browser will try each source in order until it finds one it can play.
 -}
 sources : List Source -> List (Html msg)
 sources srcs =
-    List.map sourceToHtml srcs
-
-
-{-| Convert a single Source to an HTML source element. -}
-sourceToHtml : Source -> Html msg
-sourceToHtml s =
-    let
-        baseAttrs =
-            [ Attr.attribute "src" s.url ]
-
-        allAttrs =
-            case s.mimeType of
-                Just mime ->
-                    baseAttrs ++ [ Attr.attribute "type" mime ]
-
-                Nothing ->
-                    baseAttrs
-    in
-    Html.node "source" allAttrs []
+    List.map Media.sourceElement srcs
 
 
 
 -- FULLSCREEN
+
+
+{-| The `navigationUI` option for `requestFullscreenWith`.
+Controls whether the browser shows its navigation UI in fullscreen mode. -}
+type NavigationUI
+    = ShowNavigation
+    | HideNavigation
+    | AutoNavigation
 
 
 {-| Request fullscreen for the video element.
@@ -167,6 +172,17 @@ sourceToHtml s =
 requestFullscreen : MediaId -> Cmd msg
 requestFullscreen mediaId =
     MediaFFI.requestFullscreenCmd Task.perform (Media.unwrapId mediaId)
+
+
+{-| Request fullscreen with explicit navigation UI control.
+Use `HideNavigation` for kiosk-style UIs that need to hide browser chrome.
+
+    Media.Video.requestFullscreenWith model.mediaId Media.Video.AutoNavigation
+
+-}
+requestFullscreenWith : MediaId -> NavigationUI -> Cmd msg
+requestFullscreenWith mediaId navUI =
+    MediaFFI.requestFullscreenWithCmd Task.perform (Media.unwrapId mediaId) navUI
 
 
 {-| Exit fullscreen mode.
@@ -181,6 +197,8 @@ exitFullscreen =
 
 {-| Check whether fullscreen is currently active.
 Returns True if any element is in fullscreen mode.
+Checks both the standard fullscreenElement and the webkit-prefixed variant
+for Safari < 16.4 compatibility.
 
     Media.Video.isFullscreen
         |> Task.perform GotFullscreen
@@ -189,6 +207,48 @@ Returns True if any element is in fullscreen mode.
 isFullscreen : Task Never Bool
 isFullscreen =
     MediaFFI.isFullscreen ()
+
+
+{-| Check whether fullscreen is available in the current browsing context.
+Returns False on pages that have disabled fullscreen via the
+`allow="fullscreen"` Permissions Policy.
+
+    Media.Video.isFullscreenAvailable
+        |> Task.perform GotFullscreenAvailable
+
+-}
+isFullscreenAvailable : Task Never Bool
+isFullscreenAvailable =
+    MediaFFI.isFullscreenAvailableTask ()
+
+
+{-| Handle the "fullscreenchange" event: fired when the element enters or
+exits fullscreen. Use this to keep UI state in sync with OS-initiated exits
+(e.g. the user pressing Escape). -}
+onFullscreenChange : msg -> Attribute msg
+onFullscreenChange msg =
+    Events.on "fullscreenchange" (Decode.succeed msg)
+
+
+{-| Handle the "fullscreenerror" event: fired when a fullscreen request fails
+(e.g. document not focused, or fullscreen blocked by policy). -}
+onFullscreenError : msg -> Attribute msg
+onFullscreenError msg =
+    Events.on "fullscreenerror" (Decode.succeed msg)
+
+
+{-| Convert a NavigationUI value to its fullscreen option string. -}
+navigationUIToString : NavigationUI -> String
+navigationUIToString navUI =
+    case navUI of
+        ShowNavigation ->
+            "show"
+
+        HideNavigation ->
+            "hide"
+
+        AutoNavigation ->
+            "auto"
 
 
 
@@ -227,3 +287,28 @@ exitPictureInPicture =
 isPictureInPictureSupported : Task Never Bool
 isPictureInPictureSupported =
     MediaFFI.isPictureInPictureSupported ()
+
+
+{-| Handle the "enterpictureinpicture" event: fired when the video enters
+Picture-in-Picture mode. -}
+onEnterPictureInPicture : msg -> Attribute msg
+onEnterPictureInPicture msg =
+    Events.on "enterpictureinpicture" (Decode.succeed msg)
+
+
+{-| Handle the "leavepictureinpicture" event: fired when the video leaves
+Picture-in-Picture mode. -}
+onLeavePictureInPicture : msg -> Attribute msg
+onLeavePictureInPicture msg =
+    Events.on "leavepictureinpicture" (Decode.succeed msg)
+
+
+{-| Handle the "resize" event: fired when the video's intrinsic size changes.
+Provides the new videoWidth and videoHeight in pixels. -}
+onResize : (Int -> Int -> msg) -> Attribute msg
+onResize toMsg =
+    Events.on "resize"
+        (Decode.map2 toMsg
+            (Decode.at [ "target", "videoWidth" ] Decode.int)
+            (Decode.at [ "target", "videoHeight" ] Decode.int)
+        )
