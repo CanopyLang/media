@@ -577,6 +577,88 @@ var addTrack = F4(function(id, kind, label, language)
  * Apply CueSettings fields to a VTTCue object when settings is Just.
  * settings is a Maybe CueSettings from Canopy.
  */
+// Read a VTTCue's positioning properties back into a Canopy CueSettings record
+// wrapped in Just. Always returns Just — callers see the live state of the cue.
+function _Media_readCueSettings(cue) {
+	// vertical (Maybe WritingDirection)
+	var vertical;
+	if (__canopy_debug) {
+		if (cue.vertical === 'rl')      vertical = { $: 'Just', a: { $: 'VerticalGrowingRight' } };
+		else if (cue.vertical === 'lr') vertical = { $: 'Just', a: { $: 'VerticalGrowingLeft' } };
+		else                            vertical = { $: 'Just', a: { $: 'Horizontal' } };
+	} else {
+		if (cue.vertical === 'rl')      vertical = { $: 0, a: { $: 1 } };
+		else if (cue.vertical === 'lr') vertical = { $: 0, a: { $: 2 } };
+		else                            vertical = { $: 0, a: { $: 0 } };
+	}
+	// line (CueLine)
+	var line;
+	if (__canopy_debug) {
+		line = (cue.line === 'auto') ? { $: 'LineAuto' } : { $: 'LineNumber', a: cue.line };
+	} else {
+		line = (cue.line === 'auto') ? { $: 0 } : { $: 1, a: cue.line };
+	}
+	// lineAlign (LineAlign)
+	var lineAlign;
+	if (__canopy_debug) {
+		if (cue.lineAlign === 'center')      lineAlign = { $: 'LineCenter' };
+		else if (cue.lineAlign === 'end')    lineAlign = { $: 'LineEnd' };
+		else                                 lineAlign = { $: 'LineStart' };
+	} else {
+		if (cue.lineAlign === 'center')      lineAlign = { $: 1 };
+		else if (cue.lineAlign === 'end')    lineAlign = { $: 2 };
+		else                                 lineAlign = { $: 0 };
+	}
+	// position (Maybe Float)
+	var position;
+	if (__canopy_debug) {
+		position = (cue.position === 'auto') ? { $: 'Nothing' } : { $: 'Just', a: cue.position };
+	} else {
+		position = (cue.position === 'auto') ? { $: 1 } : { $: 0, a: cue.position };
+	}
+	// positionAlign (PositionAlign)
+	var positionAlign;
+	if (__canopy_debug) {
+		if (cue.positionAlign === 'line-left')       positionAlign = { $: 'PositionLineLeft' };
+		else if (cue.positionAlign === 'center')     positionAlign = { $: 'PositionCenter' };
+		else if (cue.positionAlign === 'line-right') positionAlign = { $: 'PositionLineRight' };
+		else                                         positionAlign = { $: 'PositionAuto' };
+	} else {
+		if (cue.positionAlign === 'line-left')       positionAlign = { $: 1 };
+		else if (cue.positionAlign === 'center')     positionAlign = { $: 2 };
+		else if (cue.positionAlign === 'line-right') positionAlign = { $: 3 };
+		else                                         positionAlign = { $: 0 };
+	}
+	// align (CueAlign)
+	var align;
+	if (__canopy_debug) {
+		if (cue.align === 'center')      align = { $: 'AlignCenter' };
+		else if (cue.align === 'end')    align = { $: 'AlignEnd' };
+		else if (cue.align === 'left')   align = { $: 'AlignLeft' };
+		else if (cue.align === 'right')  align = { $: 'AlignRight' };
+		else                             align = { $: 'AlignStart' };
+	} else {
+		if (cue.align === 'center')      align = { $: 1 };
+		else if (cue.align === 'end')    align = { $: 2 };
+		else if (cue.align === 'left')   align = { $: 3 };
+		else if (cue.align === 'right')  align = { $: 4 };
+		else                             align = { $: 0 };
+	}
+	var s = {
+		vertical:      vertical,
+		snapToLines:   !!cue.snapToLines,
+		line:          line,
+		lineAlign:     lineAlign,
+		position:      position,
+		positionAlign: positionAlign,
+		size:          (typeof cue.size === 'number') ? cue.size : 100,
+		align:         align,
+		pauseOnExit:   !!cue.pauseOnExit
+	};
+	return __canopy_debug ? { $: 'Just', a: s } : { $: 0, a: s };
+}
+
+
 function _Media_applyCueSettings(vttCue, settings) {
 	var isJust = __canopy_debug ? (settings.$ === 'Just') : (settings.$ === 0);
 	if (!isJust) { return; }
@@ -867,7 +949,7 @@ var getActiveCuesTask = F2(function(id, trackIdx)
 			for (var i = activeCues.length - 1; i >= 0; i--) {
 				var cue = activeCues[i];
 				result = _Media_cons(
-					{ startTime: cue.startTime, endTime: cue.endTime, text: cue.text || '', settings: _Media_nothing },
+					{ startTime: cue.startTime, endTime: cue.endTime, text: cue.text || '', settings: _Media_readCueSettings(cue) },
 					result
 				);
 			}
