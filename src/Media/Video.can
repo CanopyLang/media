@@ -7,6 +7,7 @@ module Media.Video exposing
     , disablePictureInPicture
     , sources
     , NavigationUI(..)
+    , PictureInPictureWindow
     , requestFullscreen
     , requestFullscreenWith
     , exitFullscreen
@@ -17,6 +18,7 @@ module Media.Video exposing
     , enterPictureInPicture
     , exitPictureInPicture
     , isPictureInPictureSupported
+    , pictureInPictureElement
     , onEnterPictureInPicture
     , onLeavePictureInPicture
     , onResize
@@ -46,7 +48,9 @@ Picture-in-Picture support.
 @docs onFullscreenChange, onFullscreenError
 
 # Picture-in-Picture
+@docs PictureInPictureWindow
 @docs enterPictureInPicture, exitPictureInPicture, isPictureInPictureSupported
+@docs pictureInPictureElement
 @docs onEnterPictureInPicture, onLeavePictureInPicture, onResize
 
 -}
@@ -255,14 +259,30 @@ navigationUIToString navUI =
 -- PICTURE-IN-PICTURE
 
 
-{-| Enter Picture-in-Picture mode for the video.
-Fails if PiP is not supported or not allowed.
+{-| The window returned by `requestPictureInPicture`. Contains the
+`width` and `height` of the floating PiP window.
+
+Note: `width` and `height` may be 0 initially on some browsers; listen to
+`onResize` on the PiP window for updates.
+-}
+type alias PictureInPictureWindow =
+    { width : Int
+    , height : Int
+    }
+
+
+{-| Enter Picture-in-Picture mode for the video. Returns the PiP window
+object, which carries the current `width` and `height` of the floating window.
+Fails with `PermissionDenied` if blocked by policy or missing user gesture,
+or `NotSupported` if PiP is not available in this browser.
+
+Must be called from a user gesture (click, keydown).
 
     Media.Video.enterPictureInPicture model.mediaId
         |> Task.attempt PipResult
 
 -}
-enterPictureInPicture : MediaId -> Task Error ()
+enterPictureInPicture : MediaId -> Task Error PictureInPictureWindow
 enterPictureInPicture mediaId =
     MediaFFI.enterPictureInPicture (Media.unwrapId mediaId)
 
@@ -287,6 +307,21 @@ exitPictureInPicture =
 isPictureInPictureSupported : Task Never Bool
 isPictureInPictureSupported =
     MediaFFI.isPictureInPictureSupported ()
+
+
+{-| Returns the `MediaId` of the element currently in Picture-in-Picture mode,
+or `Nothing` if no element is in PiP.
+
+Reads `document.pictureInPictureElement.id`; returns `Nothing` if the element
+has no `id` attribute.
+
+    Media.Video.pictureInPictureElement
+        |> Task.perform GotPipElement
+
+-}
+pictureInPictureElement : Task Never (Maybe MediaId)
+pictureInPictureElement =
+    MediaFFI.pictureInPictureElementTask ()
 
 
 {-| Handle the "enterpictureinpicture" event: fired when the video enters
