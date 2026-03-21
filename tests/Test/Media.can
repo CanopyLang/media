@@ -146,13 +146,17 @@ errorTests =
             \() ->
                 Media.errorToString Media.Aborted
                     |> Expect.equal "Media loading was aborted"
-        , test "errorToString Network" <|
+        , test "errorToString AutoplayBlocked" <|
             \() ->
-                Media.errorToString Media.Network
+                Media.errorToString Media.AutoplayBlocked
+                    |> Expect.equal "Autoplay was blocked by browser policy"
+        , test "errorToString NetworkError" <|
+            \() ->
+                Media.errorToString Media.NetworkError
                     |> Expect.equal "A network error occurred"
-        , test "errorToString Decode" <|
+        , test "errorToString DecodeError" <|
             \() ->
-                Media.errorToString Media.Decode
+                Media.errorToString Media.DecodeError
                     |> Expect.equal "Media decoding failed"
         , test "errorToString SourceNotSupported" <|
             \() ->
@@ -162,6 +166,18 @@ errorTests =
             \() ->
                 Media.errorToString Media.ElementNotFound
                     |> Expect.equal "Media element not found in DOM"
+        , test "errorToString PermissionDenied" <|
+            \() ->
+                Media.errorToString Media.PermissionDenied
+                    |> Expect.equal "Permission denied (fullscreen or Picture-in-Picture)"
+        , test "errorToString NotSupported" <|
+            \() ->
+                Media.errorToString Media.NotSupported
+                    |> Expect.equal "Feature not supported in this browser"
+        , test "errorToString InvalidArgument" <|
+            \() ->
+                Media.errorToString Media.InvalidArgument
+                    |> Expect.equal "Invalid argument provided"
         ]
 
 
@@ -324,10 +340,32 @@ defaultStateTests =
             \() ->
                 Media.defaultState.loop
                     |> Expect.equal False
+        , test "videoWidth is 0" <|
+            \() ->
+                Media.defaultState.videoWidth
+                    |> Expect.equal 0
+        , test "videoHeight is 0" <|
+            \() ->
+                Media.defaultState.videoHeight
+                    |> Expect.equal 0
+        , test "defaultMuted is False" <|
+            \() ->
+                Media.defaultState.defaultMuted
+                    |> Expect.equal False
+        , test "error is Nothing" <|
+            \() ->
+                Media.defaultState.error
+                    |> Expect.equal Nothing
         , test "setDefaultPlaybackRate compiles" <|
             \() ->
                 let
                     _ = Media.setDefaultPlaybackRate (Media.id "p") 1.5
+                in
+                Expect.pass
+        , test "fastSeek compiles" <|
+            \() ->
+                let
+                    _ = Media.fastSeek (Media.id "p") 30.0
                 in
                 Expect.pass
         ]
@@ -387,6 +425,19 @@ videoTests =
                 Media.Video.sources []
                     |> List.length
                     |> Expect.equal 0
+        , test "enterPictureInPicture returns Task Error PictureInPictureWindow" <|
+            \() ->
+                let
+                    _ : Task.Task Media.Error Media.Video.PictureInPictureWindow
+                    _ = Media.Video.enterPictureInPicture (Media.id "v")
+                in
+                Expect.pass
+        , test "pictureInPictureElement compiles" <|
+            \() ->
+                let
+                    _ = Media.Video.pictureInPictureElement
+                in
+                Expect.pass
         ]
 
 
@@ -485,6 +536,48 @@ trackTests =
             \() ->
                 let
                     _ = Media.Track.getActiveCues (Media.id "v") (Media.Track.TrackIndex 0)
+                in
+                Expect.pass
+        , test "addCue returns Task Error ()" <|
+            \() ->
+                let
+                    _ : Task.Task Media.Error ()
+                    _ = Media.Track.addCue (Media.id "v") (Media.Track.TrackIndex 0)
+                            { startTime = 0.0, endTime = 5.0, text = "Hello!" }
+                in
+                Expect.pass
+        , test "removeCue returns Task Error ()" <|
+            \() ->
+                let
+                    _ : Task.Task Media.Error ()
+                    _ = Media.Track.removeCue (Media.id "v") (Media.Track.TrackIndex 0) 0
+                in
+                Expect.pass
+        , test "setTrackMode returns Task Error ()" <|
+            \() ->
+                let
+                    _ : Task.Task Media.Error ()
+                    _ = Media.Track.setTrackMode (Media.id "v") (Media.Track.TrackIndex 0) Media.Track.Showing
+                in
+                Expect.pass
+        , test "addCue can be attempted" <|
+            \() ->
+                let
+                    _ = Media.Track.addCue (Media.id "v") (Media.Track.TrackIndex 0)
+                            { startTime = 0.0, endTime = 5.0, text = "Hello!" }
+                            |> Task.attempt (\_ -> ())
+                in
+                Expect.pass
+        , test "setCueChangeHandler compiles" <|
+            \() ->
+                let
+                    _ = Media.Track.setCueChangeHandler (Media.id "v") (Media.Track.TrackIndex 0) ()
+                in
+                Expect.pass
+        , test "clearCueChangeHandler compiles" <|
+            \() ->
+                let
+                    _ = Media.Track.clearCueChangeHandler (Media.id "v") (Media.Track.TrackIndex 0)
                 in
                 Expect.pass
         ]
@@ -653,61 +746,61 @@ eventsTests =
                 Decode.decodeString
                     (Decode.at [ "target", "error" ]
                         (Decode.oneOf
-                            [ Decode.null Media.Network
+                            [ Decode.null Media.NetworkError
                             , Decode.map errorCodeToError (Decode.field "code" Decode.int)
                             ]
                         )
                     )
                     """{"target":{"error":{"code":1}}}"""
                     |> Expect.equal (Ok Media.Aborted)
-        , test "onError decodes error code 2 as Network" <|
+        , test "onError decodes error code 2 as NetworkError" <|
             \() ->
                 Decode.decodeString
                     (Decode.at [ "target", "error" ]
                         (Decode.oneOf
-                            [ Decode.null Media.Network
+                            [ Decode.null Media.NetworkError
                             , Decode.map errorCodeToError (Decode.field "code" Decode.int)
                             ]
                         )
                     )
                     """{"target":{"error":{"code":2}}}"""
-                    |> Expect.equal (Ok Media.Network)
-        , test "onError decodes error code 3 as Decode" <|
+                    |> Expect.equal (Ok Media.NetworkError)
+        , test "onError decodes error code 3 as DecodeError" <|
             \() ->
                 Decode.decodeString
                     (Decode.at [ "target", "error" ]
                         (Decode.oneOf
-                            [ Decode.null Media.Network
+                            [ Decode.null Media.NetworkError
                             , Decode.map errorCodeToError (Decode.field "code" Decode.int)
                             ]
                         )
                     )
                     """{"target":{"error":{"code":3}}}"""
-                    |> Expect.equal (Ok Media.Decode)
+                    |> Expect.equal (Ok Media.DecodeError)
         , test "onError decodes error code 4 as SourceNotSupported" <|
             \() ->
                 Decode.decodeString
                     (Decode.at [ "target", "error" ]
                         (Decode.oneOf
-                            [ Decode.null Media.Network
+                            [ Decode.null Media.NetworkError
                             , Decode.map errorCodeToError (Decode.field "code" Decode.int)
                             ]
                         )
                     )
                     """{"target":{"error":{"code":4}}}"""
                     |> Expect.equal (Ok Media.SourceNotSupported)
-        , test "onError decodes null error as Network" <|
+        , test "onError decodes null error as NetworkError" <|
             \() ->
                 Decode.decodeString
                     (Decode.at [ "target", "error" ]
                         (Decode.oneOf
-                            [ Decode.null Media.Network
+                            [ Decode.null Media.NetworkError
                             , Decode.map errorCodeToError (Decode.field "code" Decode.int)
                             ]
                         )
                     )
                     """{"target":{"error":null}}"""
-                    |> Expect.equal (Ok Media.Network)
+                    |> Expect.equal (Ok Media.NetworkError)
         , test "onProgress decodes buffered length" <|
             \() ->
                 Decode.decodeString
@@ -887,19 +980,52 @@ capabilitiesTests =
                     _ = Media.Capabilities.canPlayType "video/mp4"
                 in
                 Expect.pass
-        , test "queryDecoding compiles" <|
+        , test "queryDecoding VideoOnly compiles" <|
             \() ->
                 let
                     _ = Media.Capabilities.queryDecoding
                             { type_ = Media.Capabilities.DecodingFile
-                            , video = Just
+                            , query = Media.Capabilities.VideoOnly
                                 { contentType = "video/mp4; codecs=avc1"
                                 , width = 1920
                                 , height = 1080
                                 , bitrate = 5000000
                                 , framerate = 30.0
                                 }
-                            , audio = Nothing
+                            }
+                in
+                Expect.pass
+        , test "queryDecoding AudioOnly compiles" <|
+            \() ->
+                let
+                    _ = Media.Capabilities.queryDecoding
+                            { type_ = Media.Capabilities.DecodingFile
+                            , query = Media.Capabilities.AudioOnly
+                                { contentType = "audio/mp4; codecs=mp4a"
+                                , channels = 2
+                                , bitrate = 128000
+                                , samplerate = 44100
+                                }
+                            }
+                in
+                Expect.pass
+        , test "queryDecoding VideoAndAudio compiles" <|
+            \() ->
+                let
+                    _ = Media.Capabilities.queryDecoding
+                            { type_ = Media.Capabilities.DecodingFile
+                            , query = Media.Capabilities.VideoAndAudio
+                                { contentType = "video/mp4; codecs=avc1"
+                                , width = 1920
+                                , height = 1080
+                                , bitrate = 5000000
+                                , framerate = 30.0
+                                }
+                                { contentType = "audio/mp4; codecs=mp4a"
+                                , channels = 2
+                                , bitrate = 128000
+                                , samplerate = 44100
+                                }
                             }
                 in
                 Expect.pass
@@ -918,13 +1044,13 @@ errorCodeToError code =
             Media.Aborted
 
         2 ->
-            Media.Network
+            Media.NetworkError
 
         3 ->
-            Media.Decode
+            Media.DecodeError
 
         4 ->
             Media.SourceNotSupported
 
         _ ->
-            Media.Network
+            Media.NetworkError

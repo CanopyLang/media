@@ -26,11 +26,15 @@ function _Media_cons(a, b) { return __canopy_debug ? { $: '::', a: a, b: b } : {
 // ERROR CONSTRUCTORS
 // ============================================================================
 
-function _Media_aborted() { return __canopy_debug ? { $: 'Aborted' } : { $: 0 }; }
-function _Media_network() { return __canopy_debug ? { $: 'Network' } : { $: 1 }; }
-function _Media_decode() { return __canopy_debug ? { $: 'Decode' } : { $: 2 }; }
-function _Media_sourceNotSupported() { return __canopy_debug ? { $: 'SourceNotSupported' } : { $: 3 }; }
-function _Media_elementNotFound() { return __canopy_debug ? { $: 'ElementNotFound' } : { $: 4 }; }
+function _Media_aborted()            { return __canopy_debug ? { $: 'Aborted' }            : { $: 0 }; }
+function _Media_autoplayBlocked()    { return __canopy_debug ? { $: 'AutoplayBlocked' }    : { $: 1 }; }
+function _Media_networkError()       { return __canopy_debug ? { $: 'NetworkError' }       : { $: 2 }; }
+function _Media_decodeError()        { return __canopy_debug ? { $: 'DecodeError' }        : { $: 3 }; }
+function _Media_sourceNotSupported() { return __canopy_debug ? { $: 'SourceNotSupported' } : { $: 4 }; }
+function _Media_elementNotFound()    { return __canopy_debug ? { $: 'ElementNotFound' }    : { $: 5 }; }
+function _Media_permissionDenied()   { return __canopy_debug ? { $: 'PermissionDenied' }   : { $: 6 }; }
+function _Media_notSupported()       { return __canopy_debug ? { $: 'NotSupported' }       : { $: 7 }; }
+function _Media_invalidArgument()    { return __canopy_debug ? { $: 'InvalidArgument' }    : { $: 8 }; }
 
 
 // ============================================================================
@@ -77,8 +81,8 @@ function _Media_networkState(n) {
 function _Media_errorFromCode(code) {
 	switch (code) {
 		case 1: return _Media_aborted();
-		case 2: return _Media_network();
-		case 3: return _Media_decode();
+		case 2: return _Media_networkError();
+		case 3: return _Media_decodeError();
 		default: return _Media_sourceNotSupported();
 	}
 }
@@ -133,7 +137,13 @@ function _Media_stateSnapshot(el) {
 		networkState: _Media_networkState(el.networkState),
 		seeking: !!el.seeking,
 		loop: !!el.loop,
-		currentSrc: el.currentSrc || ''
+		currentSrc: el.currentSrc || '',
+		videoWidth: el.videoWidth || 0,
+		videoHeight: el.videoHeight || 0,
+		defaultMuted: !!el.defaultMuted,
+		error: el.error
+			? _Media_just(_Media_errorFromCode(el.error.code))
+			: _Media_nothing
 	};
 }
 
@@ -144,7 +154,7 @@ function _Media_stateSnapshot(el) {
 
 /**
  * Play a media element. Returns a Task that can fail with an Error.
- * NotAllowedError (autoplay policy) maps to Aborted; other rejections to Network.
+ * NotAllowedError maps to AutoplayBlocked; NotSupportedError to SourceNotSupported; others to NetworkError.
  * @canopy-type String -> a
  * @name play
  */
@@ -161,7 +171,12 @@ function play(id)
 		if (promise && typeof promise.then === 'function') {
 			promise.then(
 				function() { callback(_Scheduler_succeed(_Utils_Tuple0)); },
-				function(err) { callback(_Scheduler_fail(err && err.name === 'NotAllowedError' ? _Media_aborted() : _Media_network())); }
+				function(err) {
+				if (!err) { callback(_Scheduler_fail(_Media_networkError())); return; }
+				if (err.name === 'NotAllowedError')  { callback(_Scheduler_fail(_Media_autoplayBlocked())); return; }
+				if (err.name === 'NotSupportedError') { callback(_Scheduler_fail(_Media_sourceNotSupported())); return; }
+				callback(_Scheduler_fail(_Media_networkError()));
+			}
 			);
 		} else {
 			callback(_Scheduler_succeed(_Utils_Tuple0));
@@ -196,7 +211,7 @@ var seekCmd = F3(function(taskPerform, id, time)
 	return A2(taskPerform, _Basics_never, _Scheduler_binding(function(callback)
 	{
 		var el = _Media_findElement(id);
-		if (el) { el.currentTime = time; }
+		if (el) { try { el.currentTime = time; } catch(e) {} }
 		callback(_Scheduler_succeed(_Utils_Tuple0));
 	}));
 });
@@ -376,7 +391,11 @@ var requestFullscreenWithCmd = F3(function(taskPerform, id, navUI)
 			var navUIStr = _Media_navigationUIToString(navUI);
 			var req = el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen;
 			if (req) {
-				try { req.call(el, { navigationUI: navUIStr }); } catch(e) { req.call(el); }
+				try {
+					req.call(el, { navigationUI: navUIStr });
+				} catch(e) {
+					if (e instanceof TypeError) { req.call(el); }
+				}
 			}
 		}
 		callback(_Scheduler_succeed(_Utils_Tuple0));
@@ -440,6 +459,7 @@ function isFullscreenAvailableTask(_v)
 
 /**
  * Enter Picture-in-Picture mode as a Task that can fail.
+ * Returns the PictureInPictureWindow with width and height.
  * @canopy-type String -> a
  * @name enterPictureInPicture
  */
@@ -453,13 +473,42 @@ function enterPictureInPicture(id)
 			return;
 		}
 		if (typeof el.requestPictureInPicture !== 'function') {
-			callback(_Scheduler_fail(_Media_sourceNotSupported()));
+			callback(_Scheduler_fail(_Media_notSupported()));
 			return;
 		}
 		el.requestPictureInPicture().then(
-			function() { callback(_Scheduler_succeed(_Utils_Tuple0)); },
-			function() { callback(_Scheduler_fail(_Media_sourceNotSupported())); }
+			function(pipWindow) {
+				callback(_Scheduler_succeed({ width: pipWindow.width || 0, height: pipWindow.height || 0 }));
+			},
+			function(err) {
+				if (err && (err.name === 'NotAllowedError' || err.name === 'InvalidStateError')) {
+					callback(_Scheduler_fail(_Media_permissionDenied()));
+				} else {
+					callback(_Scheduler_fail(_Media_notSupported()));
+				}
+			}
 		);
+	});
+}
+
+
+/**
+ * Return the MediaId of the element currently in Picture-in-Picture, or Nothing.
+ * Reads document.pictureInPictureElement.id; returns Nothing if no id attribute.
+ * @canopy-type () -> a
+ * @name pictureInPictureElementTask
+ */
+function pictureInPictureElementTask(_v)
+{
+	return _Scheduler_binding(function(callback)
+	{
+		var el = document.pictureInPictureElement;
+		if (!el || typeof el.id !== 'string' || !el.id) {
+			callback(_Scheduler_succeed(_Media_nothing));
+		} else {
+			var mediaId = __canopy_debug ? { $: 'MediaId', a: el.id } : { $: 0, a: el.id };
+			callback(_Scheduler_succeed(_Media_just(mediaId)));
+		}
 	});
 }
 
@@ -476,7 +525,7 @@ function exitPictureInPicture(_v)
 		if (document.pictureInPictureElement && typeof document.exitPictureInPicture === 'function') {
 			document.exitPictureInPicture().then(
 				function() { callback(_Scheduler_succeed(_Utils_Tuple0)); },
-				function() { callback(_Scheduler_fail(_Media_sourceNotSupported())); }
+				function() { callback(_Scheduler_fail(_Media_notSupported())); }
 			);
 		} else {
 			callback(_Scheduler_succeed(_Utils_Tuple0));
@@ -525,62 +574,79 @@ var addTrack = F4(function(id, kind, label, language)
 
 
 /**
- * Add a cue to a text track as a fire-and-forget Cmd.
- * @canopy-type a -> String -> Int -> Float -> Float -> String -> b
- * @name addCueCmd
+ * Add a cue to a text track as a Task. Validates times and track bounds.
+ * Fails with InvalidArgument if startTime < 0, startTime >= endTime,
+ * or the track index is out of range. Fails with ElementNotFound if missing.
+ * @canopy-type String -> Int -> Float -> Float -> String -> a
+ * @name addCueTask
  */
-var addCueCmd = F6(function(taskPerform, id, trackIdx, startTime, endTime, text)
+var addCueTask = F5(function(id, trackIdx, startTime, endTime, text)
 {
-	return A2(taskPerform, _Basics_never, _Scheduler_binding(function(callback)
+	return _Scheduler_binding(function(callback)
 	{
 		var el = _Media_findElement(id);
-		if (el && el.textTracks && el.textTracks[trackIdx]) {
-			try {
-				var cue = new VTTCue(startTime, endTime, text);
-				el.textTracks[trackIdx].addCue(cue);
-			} catch(e) {}
+		if (!el) { callback(_Scheduler_fail(_Media_elementNotFound())); return; }
+		if (!el.textTracks || trackIdx < 0 || trackIdx >= el.textTracks.length) {
+			callback(_Scheduler_fail(_Media_invalidArgument())); return;
 		}
-		callback(_Scheduler_succeed(_Utils_Tuple0));
-	}));
+		if (startTime < 0 || startTime >= endTime) {
+			callback(_Scheduler_fail(_Media_invalidArgument())); return;
+		}
+		try {
+			el.textTracks[trackIdx].addCue(new VTTCue(startTime, endTime, text));
+			callback(_Scheduler_succeed(_Utils_Tuple0));
+		} catch(e) {
+			callback(_Scheduler_fail(_Media_invalidArgument()));
+		}
+	});
 });
 
 
 /**
- * Remove a cue from a text track as a fire-and-forget Cmd.
- * @canopy-type a -> String -> Int -> Int -> b
- * @name removeCueCmd
+ * Remove a cue from a text track by index as a Task. Validates track and cue bounds.
+ * Fails with InvalidArgument if out of range; ElementNotFound if element missing.
+ * @canopy-type String -> Int -> Int -> a
+ * @name removeCueTask
  */
-var removeCueCmd = F4(function(taskPerform, id, trackIdx, cueIdx)
+var removeCueTask = F3(function(id, trackIdx, cueIdx)
 {
-	return A2(taskPerform, _Basics_never, _Scheduler_binding(function(callback)
+	return _Scheduler_binding(function(callback)
 	{
 		var el = _Media_findElement(id);
-		if (el && el.textTracks && el.textTracks[trackIdx]) {
-			var track = el.textTracks[trackIdx];
-			if (track.cues && track.cues[cueIdx]) {
-				try { track.removeCue(track.cues[cueIdx]); } catch(e) {}
-			}
+		if (!el) { callback(_Scheduler_fail(_Media_elementNotFound())); return; }
+		var track = el.textTracks && el.textTracks[trackIdx];
+		if (!track) { callback(_Scheduler_fail(_Media_invalidArgument())); return; }
+		if (!track.cues || cueIdx < 0 || cueIdx >= track.cues.length) {
+			callback(_Scheduler_fail(_Media_invalidArgument())); return;
 		}
-		callback(_Scheduler_succeed(_Utils_Tuple0));
-	}));
+		try {
+			track.removeCue(track.cues[cueIdx]);
+			callback(_Scheduler_succeed(_Utils_Tuple0));
+		} catch(e) {
+			callback(_Scheduler_fail(_Media_invalidArgument()));
+		}
+	});
 });
 
 
 /**
- * Set the display mode of a text track as a fire-and-forget Cmd.
- * @canopy-type a -> String -> Int -> String -> b
- * @name setTrackModeCmd
+ * Set the display mode of a text track as a Task. Validates track bounds.
+ * Fails with InvalidArgument if out of range; ElementNotFound if element missing.
+ * @canopy-type String -> Int -> String -> a
+ * @name setTrackModeTask
  */
-var setTrackModeCmd = F4(function(taskPerform, id, trackIdx, mode)
+var setTrackModeTask = F3(function(id, trackIdx, mode)
 {
-	return A2(taskPerform, _Basics_never, _Scheduler_binding(function(callback)
+	return _Scheduler_binding(function(callback)
 	{
 		var el = _Media_findElement(id);
-		if (el && el.textTracks && el.textTracks[trackIdx]) {
-			el.textTracks[trackIdx].mode = mode;
+		if (!el) { callback(_Scheduler_fail(_Media_elementNotFound())); return; }
+		if (!el.textTracks || trackIdx < 0 || trackIdx >= el.textTracks.length) {
+			callback(_Scheduler_fail(_Media_invalidArgument())); return;
 		}
+		el.textTracks[trackIdx].mode = mode;
 		callback(_Scheduler_succeed(_Utils_Tuple0));
-	}));
+	});
 });
 
 
@@ -712,6 +778,95 @@ var getActiveCuesTask = F2(function(id, trackIdx)
 		}
 		callback(_Scheduler_succeed(result));
 	});
+});
+
+
+// ============================================================================
+// CUECHANGE HANDLERS
+// ============================================================================
+
+// Module-level registry: maps "elementId:trackIdx" -> { perform, msg, listener }
+var _Media_cueChangeHandlers = {};
+
+
+/**
+ * Register a handler fired when active cues change on a track.
+ * Removes any previously registered handler for the same key before adding.
+ * @canopy-type a -> String -> Int -> b -> c
+ * @name setCueChangeHandlerCmd
+ */
+var setCueChangeHandlerCmd = F4(function(taskPerform, id, trackIdx, msg)
+{
+	return A2(taskPerform, _Basics_never, _Scheduler_binding(function(callback)
+	{
+		var el = _Media_findElement(id);
+		if (el && el.textTracks && el.textTracks[trackIdx]) {
+			var key = id + ':' + trackIdx;
+			var existing = _Media_cueChangeHandlers[key];
+			if (existing) {
+				el.textTracks[trackIdx].removeEventListener('cuechange', existing.listener);
+			}
+			var listener = function() {
+				var entry = _Media_cueChangeHandlers[key];
+				if (entry) {
+					A2(entry.perform, _Basics_identity, _Scheduler_succeed(entry.msg));
+				}
+			};
+			_Media_cueChangeHandlers[key] = { perform: taskPerform, msg: msg, listener: listener };
+			el.textTracks[trackIdx].addEventListener('cuechange', listener);
+		}
+		callback(_Scheduler_succeed(_Utils_Tuple0));
+	}));
+});
+
+
+/**
+ * Deregister the cuechange handler for a specific track.
+ * @canopy-type a -> String -> Int -> b
+ * @name clearCueChangeHandlerCmd
+ */
+var clearCueChangeHandlerCmd = F3(function(taskPerform, id, trackIdx)
+{
+	return A2(taskPerform, _Basics_never, _Scheduler_binding(function(callback)
+	{
+		var key = id + ':' + trackIdx;
+		var existing = _Media_cueChangeHandlers[key];
+		if (existing) {
+			var el = _Media_findElement(id);
+			if (el && el.textTracks && el.textTracks[trackIdx]) {
+				el.textTracks[trackIdx].removeEventListener('cuechange', existing.listener);
+			}
+			delete _Media_cueChangeHandlers[key];
+		}
+		callback(_Scheduler_succeed(_Utils_Tuple0));
+	}));
+});
+
+
+// ============================================================================
+// FAST SEEK
+// ============================================================================
+
+/**
+ * Seek to approximately the given time, snapping to the nearest keyframe.
+ * Falls back to currentTime assignment if fastSeek is unavailable.
+ * @canopy-type a -> String -> Float -> b
+ * @name fastSeekCmd
+ */
+var fastSeekCmd = F3(function(taskPerform, id, time)
+{
+	return A2(taskPerform, _Basics_never, _Scheduler_binding(function(callback)
+	{
+		var el = _Media_findElement(id);
+		if (el) {
+			if (typeof el.fastSeek === 'function') {
+				try { el.fastSeek(time); } catch(e) { try { el.currentTime = time; } catch(e2) {} }
+			} else {
+				try { el.currentTime = time; } catch(e) {}
+			}
+		}
+		callback(_Scheduler_succeed(_Utils_Tuple0));
+	}));
 });
 
 
@@ -1134,7 +1289,8 @@ function canPlayTypeTask(mimeType)
 	return _Scheduler_binding(function(callback)
 	{
 		var el = document.createElement('video');
-		var result = el.canPlayType(mimeType);
+		var result = (typeof el.canPlayType === 'function') ? el.canPlayType(mimeType) : '';
+		el = null; // release reference immediately
 		var canPlayResult;
 		if (__canopy_debug) {
 			if (result === '') {
@@ -1165,6 +1321,16 @@ function canPlayTypeTask(mimeType)
  * @canopy-type a -> b
  * @name queryDecodingTask
  */
+function _Media_buildVideoConfig(v) {
+	return { contentType: v.contentType, width: v.width, height: v.height,
+	         bitrate: v.bitrate, framerate: v.framerate };
+}
+
+function _Media_buildAudioConfig(a) {
+	return { contentType: a.contentType, channels: a.channels,
+	         bitrate: a.bitrate, samplerate: a.samplerate };
+}
+
 function queryDecodingTask(config)
 {
 	return _Scheduler_binding(function(callback)
@@ -1174,28 +1340,26 @@ function queryDecodingTask(config)
 			callback(_Scheduler_succeed(fallback));
 			return;
 		}
-		var justTag = __canopy_debug ? 'Just' : 0;
 		var mediaConfig = { type: _Media_decodingTypeToString(config.type_) };
-		var videoMaybe = config.video;
-		if (videoMaybe.$ === justTag) {
-			var v = videoMaybe.a;
-			mediaConfig.video = {
-				contentType: v.contentType,
-				width: v.width,
-				height: v.height,
-				bitrate: v.bitrate,
-				framerate: v.framerate
-			};
-		}
-		var audioMaybe = config.audio;
-		if (audioMaybe.$ === justTag) {
-			var a = audioMaybe.a;
-			mediaConfig.audio = {
-				contentType: a.contentType,
-				channels: a.channels,
-				bitrate: a.bitrate,
-				samplerate: a.samplerate
-			};
+		var q = config.query;
+		if (typeof __canopy_debug !== 'undefined' && __canopy_debug) {
+			switch (q.$) {
+				case 'VideoOnly':
+					mediaConfig.video = _Media_buildVideoConfig(q.a); break;
+				case 'AudioOnly':
+					mediaConfig.audio = _Media_buildAudioConfig(q.a); break;
+				case 'VideoAndAudio':
+					mediaConfig.video = _Media_buildVideoConfig(q.a);
+					mediaConfig.audio = _Media_buildAudioConfig(q.b); break;
+			}
+		} else {
+			switch (q.$) {
+				case 0: mediaConfig.video = _Media_buildVideoConfig(q.a); break;
+				case 1: mediaConfig.audio = _Media_buildAudioConfig(q.a); break;
+				case 2:
+					mediaConfig.video = _Media_buildVideoConfig(q.a);
+					mediaConfig.audio = _Media_buildAudioConfig(q.b); break;
+			}
 		}
 		navigator.mediaCapabilities.decodingInfo(mediaConfig).then(
 			function(info) {

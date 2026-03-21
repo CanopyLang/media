@@ -24,6 +24,7 @@ module Media exposing
     , playCmd
     , pause
     , seek
+    , fastSeek
     , setVolume
     , setPlaybackRate
     , setDefaultPlaybackRate
@@ -63,7 +64,7 @@ attributes. This is the primary import for most media applications.
 @docs Preload, CrossOrigin
 
 # Playback Commands
-@docs play, playCmd, pause, seek, setVolume, setPlaybackRate, setDefaultPlaybackRate, setMuted, setLoop, load
+@docs play, playCmd, pause, seek, fastSeek, setVolume, setPlaybackRate, setDefaultPlaybackRate, setMuted, setLoop, load
 
 # State Query
 @docs getState
@@ -117,6 +118,12 @@ unwrapId (MediaId rawId) =
 
 {-| Complete snapshot of a media element's state.
 Obtained through Media.Events or via getState.
+
+`videoWidth` and `videoHeight` are 0 for `<audio>` elements and before
+`HaveMetadata` is reached. Use `Media.Events.onResize` for reactive updates.
+
+`error` is a snapshot at query time; use `Media.Events.onError` for reactive
+error handling.
 -}
 type alias State =
     { currentTime : Float
@@ -135,6 +142,10 @@ type alias State =
     , seeking : Bool
     , loop : Bool
     , currentSrc : String
+    , videoWidth : Int
+    , videoHeight : Int
+    , defaultMuted : Bool
+    , error : Maybe Error
     }
 
 
@@ -183,6 +194,10 @@ defaultState =
     , seeking = False
     , loop = False
     , currentSrc = ""
+    , videoWidth = 0
+    , videoHeight = 0
+    , defaultMuted = False
+    , error = Nothing
     }
 
 
@@ -190,21 +205,29 @@ defaultState =
 -- ERRORS
 
 
-{-| Errors that can occur during media loading or playback.
+{-| Errors that can occur during media loading, playback, or API calls.
 
-  - `Aborted` - The user or browser aborted loading.
-  - `Network` - A network error occurred while fetching.
-  - `Decode` - The media data could not be decoded.
-  - `SourceNotSupported` - No suitable source was found.
-  - `ElementNotFound` - No media element with the given ID exists in the DOM.
+  - `Aborted` — `MEDIA_ERR_ABORTED` (code 1): fetch interrupted by user or browser.
+  - `AutoplayBlocked` — `play()` rejected by browser autoplay policy (`NotAllowedError`).
+  - `NetworkError` — `MEDIA_ERR_NETWORK` (code 2): network failure during fetch.
+  - `DecodeError` — `MEDIA_ERR_DECODE` (code 3): codec or decoding failure.
+  - `SourceNotSupported` — `MEDIA_ERR_SRC_NOT_SUPPORTED` (code 4): no viable source.
+  - `ElementNotFound` — no media element with the given ID exists in the DOM.
+  - `PermissionDenied` — fullscreen or Picture-in-Picture blocked by policy or missing user gesture.
+  - `NotSupported` — the requested feature is not available in this browser.
+  - `InvalidArgument` — the caller passed invalid data (bad cue times, out-of-range index, etc.).
 
 -}
 type Error
     = Aborted
-    | Network
-    | Decode
+    | AutoplayBlocked
+    | NetworkError
+    | DecodeError
     | SourceNotSupported
     | ElementNotFound
+    | PermissionDenied
+    | NotSupported
+    | InvalidArgument
 
 
 {-| Convert an Error to a human-readable string. -}
@@ -214,10 +237,13 @@ errorToString err =
         Aborted ->
             "Media loading was aborted"
 
-        Network ->
+        AutoplayBlocked ->
+            "Autoplay was blocked by browser policy"
+
+        NetworkError ->
             "A network error occurred"
 
-        Decode ->
+        DecodeError ->
             "Media decoding failed"
 
         SourceNotSupported ->
@@ -225,6 +251,15 @@ errorToString err =
 
         ElementNotFound ->
             "Media element not found in DOM"
+
+        PermissionDenied ->
+            "Permission denied (fullscreen or Picture-in-Picture)"
+
+        NotSupported ->
+            "Feature not supported in this browser"
+
+        InvalidArgument ->
+            "Invalid argument provided"
 
 
 
@@ -424,6 +459,19 @@ pause mediaId =
 seek : MediaId -> Float -> Cmd msg
 seek mediaId time =
     MediaFFI.seekCmd Task.perform (unwrapId mediaId) time
+
+
+{-| Seek to approximately the given time, snapping to the nearest keyframe.
+Falls back to exact seek (`currentTime` assignment) if `fastSeek` is
+unavailable (Firefox, older Safari). Preferred over `seek` for 60fps
+scrubbing on a seek bar where exact positioning is not required.
+
+    Media.fastSeek model.mediaId 30.0
+
+-}
+fastSeek : MediaId -> Float -> Cmd msg
+fastSeek mediaId time =
+    MediaFFI.fastSeekCmd Task.perform (unwrapId mediaId) time
 
 
 {-| Set the playback volume (0.0 to 1.0).

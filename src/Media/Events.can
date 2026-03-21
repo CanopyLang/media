@@ -98,7 +98,7 @@ onLoadedMetadata toMsg =
 
 {-| Handle the "error" event: fired when loading or playback fails.
 Provides a typed Error value. A null error object (unknown failure) is
-decoded as Network. -}
+decoded as NetworkError. -}
 onError : (Error -> msg) -> Attribute msg
 onError toMsg =
     Events.on "error"
@@ -250,13 +250,13 @@ decodeDuration =
 
 
 {-| Decode the error object from a media error event, returning a typed Error.
-A null error object (browser did not populate it) falls back to Network as a
+A null error object (browser did not populate it) falls back to NetworkError as a
 semantically neutral "something failed, unknown what" value. -}
 decodeError : Decode.Decoder Error
 decodeError =
     Decode.at [ "target", "error" ]
         (Decode.oneOf
-            [ Decode.null Network
+            [ Decode.null NetworkError
             , Decode.map errorFromCode (Decode.field "code" Decode.int)
             ]
         )
@@ -272,13 +272,13 @@ errorFromCode code =
             Aborted
 
         2 ->
-            Network
+            NetworkError
 
         3 ->
-            Decode
+            DecodeError
 
         4 ->
             SourceNotSupported
 
         _ ->
-            Network
+            NetworkError
