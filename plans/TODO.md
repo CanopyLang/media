@@ -1,6 +1,6 @@
 # canopy/media — TODO
 
-## Status: Production Ready (v2.0.0)
+## Status: Production Ready (v3.0.0)
 
 Declarative media playback. Audio/video elements, playback control, text tracks, Media Session API, Picture-in-Picture.
 
@@ -41,6 +41,18 @@ Declarative media playback. Audio/video elements, playback control, text tracks,
 - [x] `TrackInfo` type alias for track enumeration
 - [x] `listTracks` — enumerate all text tracks with metadata
 - [x] `getActiveCues` — read currently active cues for a track
+
+## v3.0.0 Production Hardening — All Resolved
+
+- [x] `Error` type redesigned — 9 variants; `Network`→`NetworkError`, `Decode`→`DecodeError`; added `AutoplayBlocked`, `PermissionDenied`, `NotSupported`, `InvalidArgument`
+- [x] `State` snapshot extended: `videoWidth`, `videoHeight`, `defaultMuted`, `error`
+- [x] `enterPictureInPicture` returns `Task Error PictureInPictureWindow` (was `Task Error ()`)
+- [x] `pictureInPictureElement` added — reads `document.pictureInPictureElement`
+- [x] `addCue` / `removeCue` / `setTrackMode` upgraded to `Task Error ()` (were `Cmd msg`)
+- [x] `setCueChangeHandler` / `clearCueChangeHandler` added for `TextTrack.cuechange` events
+- [x] `DecodingConfig` redesigned — `DecodingQuery` union replaces `Maybe video / Maybe audio`
+- [x] `fastSeek` command added — keyframe-snapping seek for scrubbing
+- [x] FFI correctness: `seekCmd` guarded, `canPlayTypeTask` releases element, `requestFullscreenWithCmd` catch narrowed, `queryDecodingTask` debug guard fixed
 
 ## Features to Add
 

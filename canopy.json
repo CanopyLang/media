@@ -1,9 +1,9 @@
 {
     "type": "package",
     "name": "canopy/media",
-    "summary": "Declarative media playback for Canopy -- typed audio/video elements, playback control, media events, text tracks, Media Session, Picture-in-Picture, and Media Capabilities",
+    "summary": "Declarative media playback for Canopy -- typed audio/video elements, playback control, media events, text tracks, Media Session, Picture-in-Picture, and Media Capabilities; production-ready error handling and type-safe track operations",
     "license": "BSD-3-Clause",
-    "version": "2.0.0",
+    "version": "3.0.0",
     "exposed-modules": [
         "Media",
         "Media.Audio",
