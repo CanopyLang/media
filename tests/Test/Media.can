@@ -741,34 +741,55 @@ cueSettingsTests =
                     |> Expect.equal False
         , test "CueSettings size override is preserved" <|
             \() ->
-                { Media.Track.defaultCueSettings | size = 50.0 }.size
+                let
+                    base = Media.Track.defaultCueSettings
+                in
+                { base | size = 50.0 }.size
                     |> Expect.equal 50.0
         , test "CueSettings align override is preserved" <|
             \() ->
-                { Media.Track.defaultCueSettings | align = Media.Track.AlignLeft }.align
+                let
+                    base = Media.Track.defaultCueSettings
+                in
+                { base | align = Media.Track.AlignLeft }.align
                     |> Expect.equal Media.Track.AlignLeft
         , test "CueSettings vertical Just VerticalGrowingRight" <|
             \() ->
-                { Media.Track.defaultCueSettings | vertical = Just Media.Track.VerticalGrowingRight }.vertical
+                let
+                    base = Media.Track.defaultCueSettings
+                in
+                { base | vertical = Just Media.Track.VerticalGrowingRight }.vertical
                     |> Expect.equal (Just Media.Track.VerticalGrowingRight)
         , test "CueSettings vertical Just VerticalGrowingLeft" <|
             \() ->
-                { Media.Track.defaultCueSettings | vertical = Just Media.Track.VerticalGrowingLeft }.vertical
+                let
+                    base = Media.Track.defaultCueSettings
+                in
+                { base | vertical = Just Media.Track.VerticalGrowingLeft }.vertical
                     |> Expect.equal (Just Media.Track.VerticalGrowingLeft)
         , test "CueLine LineNumber preserves value" <|
             \() ->
-                { Media.Track.defaultCueSettings | line = Media.Track.LineNumber 3.0 }.line
+                let
+                    base = Media.Track.defaultCueSettings
+                in
+                { base | line = Media.Track.LineNumber 3.0 }.line
                     |> Expect.equal (Media.Track.LineNumber 3.0)
         , test "CueLine LineAuto and LineNumber are distinct" <|
             \() ->
                 Expect.notEqual Media.Track.LineAuto (Media.Track.LineNumber 0.0)
         , test "CueSettings position Just value" <|
             \() ->
-                { Media.Track.defaultCueSettings | position = Just 75.0 }.position
+                let
+                    base = Media.Track.defaultCueSettings
+                in
+                { base | position = Just 75.0 }.position
                     |> Expect.equal (Just 75.0)
         , test "CueSettings pauseOnExit override" <|
             \() ->
-                { Media.Track.defaultCueSettings | pauseOnExit = True }.pauseOnExit
+                let
+                    base = Media.Track.defaultCueSettings
+                in
+                { base | pauseOnExit = True }.pauseOnExit
                     |> Expect.equal True
         , test "LineAlign variants are distinct" <|
             \() ->
