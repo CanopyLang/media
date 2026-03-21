@@ -1,6 +1,7 @@
 module Media.Capabilities exposing
     ( CanPlayResult(..)
     , DecodingType(..)
+    , DecodingQuery(..)
     , VideoDecodingConfig
     , AudioDecodingConfig
     , DecodingConfig
@@ -18,9 +19,13 @@ Query the browser for format support before committing to a source.
 richer information including smoothness and power efficiency, enabling
 quality-tier selection in adaptive players.
 
+Note: `queryDecoding` returns `{ supported = False, smooth = False, powerEfficient = False }`
+when the Media Capabilities API is unavailable — this cannot be distinguished
+from an unsupported format, so treat the fallback as "unknown, assume unsupported".
+
 # Types
 @docs CanPlayResult, DecodingType
-@docs VideoDecodingConfig, AudioDecodingConfig, DecodingConfig, DecodingInfo
+@docs DecodingQuery, VideoDecodingConfig, AudioDecodingConfig, DecodingConfig, DecodingInfo
 
 # Queries
 @docs canPlayType, queryDecoding
@@ -75,11 +80,19 @@ type alias AudioDecodingConfig =
     }
 
 
-{-| A decoding capability query combining optional video and audio configs. -}
+{-| Specifies which media streams to query. Use `VideoOnly`, `AudioOnly`,
+or `VideoAndAudio` to prevent constructing an invalid empty query (which
+would crash the Media Capabilities API). -}
+type DecodingQuery
+    = VideoOnly VideoDecodingConfig
+    | AudioOnly AudioDecodingConfig
+    | VideoAndAudio VideoDecodingConfig AudioDecodingConfig
+
+
+{-| A decoding capability query combining a decoding context and a stream query. -}
 type alias DecodingConfig =
     { type_ : DecodingType
-    , video : Maybe VideoDecodingConfig
-    , audio : Maybe AudioDecodingConfig
+    , query : DecodingQuery
     }
 
 
@@ -110,14 +123,13 @@ if the API is unavailable, so the result type is `Task Never`.
 
     Media.Capabilities.queryDecoding
         { type_ = Media.Capabilities.DecodingFile
-        , video = Just
+        , query = Media.Capabilities.VideoOnly
             { contentType = "video/mp4; codecs=avc1"
             , width = 1920
             , height = 1080
             , bitrate = 5000000
             , framerate = 30.0
             }
-        , audio = Nothing
         }
         |> Task.perform GotDecodingInfo
 
