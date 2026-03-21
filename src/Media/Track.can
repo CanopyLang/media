@@ -13,6 +13,8 @@ module Media.Track exposing
     , getTrackCount
     , listTracks
     , getActiveCues
+    , setCueChangeHandler
+    , clearCueChangeHandler
     , trackKindToString
     , trackModeToString
     )
@@ -32,6 +34,7 @@ chapters). VTT cue construction.
 # Track Management
 @docs addTrack, addCue, removeCue, setTrackMode, getTrackCount
 @docs listTracks, getActiveCues
+@docs setCueChangeHandler, clearCueChangeHandler
 
 # Utilities
 @docs trackKindToString, trackModeToString
@@ -140,34 +143,41 @@ addTrack mediaId kind label language =
 
 
 {-| Add a cue to an existing text track.
+Returns `Err InvalidArgument` if `startTime` is negative, `startTime >= endTime`,
+the track index is out of range, or the element is not found.
 
     Media.Track.addCue model.mediaId trackIndex
         { startTime = 0.0, endTime = 5.0, text = "Hello!" }
+        |> Task.attempt CueAdded
 
 -}
-addCue : MediaId -> TrackIndex -> Cue -> Cmd msg
+addCue : MediaId -> TrackIndex -> Cue -> Task Error ()
 addCue mediaId (TrackIndex idx) cue =
-    MediaFFI.addCueCmd Task.perform (Media.unwrapId mediaId) idx cue.startTime cue.endTime cue.text
+    MediaFFI.addCueTask (Media.unwrapId mediaId) idx cue.startTime cue.endTime cue.text
 
 
 {-| Remove a cue from a text track by its index within the track.
+Returns `Err InvalidArgument` if the cue index or track index is out of range.
 
     Media.Track.removeCue model.mediaId trackIndex 0
+        |> Task.attempt CueRemoved
 
 -}
-removeCue : MediaId -> TrackIndex -> Int -> Cmd msg
+removeCue : MediaId -> TrackIndex -> Int -> Task Error ()
 removeCue mediaId (TrackIndex idx) cueIdx =
-    MediaFFI.removeCueCmd Task.perform (Media.unwrapId mediaId) idx cueIdx
+    MediaFFI.removeCueTask (Media.unwrapId mediaId) idx cueIdx
 
 
 {-| Set the display mode of a text track.
+Returns `Err InvalidArgument` if the track index is out of range.
 
     Media.Track.setTrackMode model.mediaId trackIndex Media.Track.Showing
+        |> Task.attempt TrackModeSet
 
 -}
-setTrackMode : MediaId -> TrackIndex -> TrackMode -> Cmd msg
+setTrackMode : MediaId -> TrackIndex -> TrackMode -> Task Error ()
 setTrackMode mediaId (TrackIndex idx) mode =
-    MediaFFI.setTrackModeCmd Task.perform (Media.unwrapId mediaId) idx (trackModeToString mode)
+    MediaFFI.setTrackModeTask (Media.unwrapId mediaId) idx (trackModeToString mode)
 
 
 {-| Get the number of text tracks on a media element.
@@ -203,6 +213,32 @@ Use this to display subtitle text in a custom UI.
 getActiveCues : MediaId -> TrackIndex -> Task Error (List Cue)
 getActiveCues mediaId (TrackIndex idx) =
     MediaFFI.getActiveCuesTask (Media.unwrapId mediaId) idx
+
+
+{-| Register a handler fired when the active cues change on a text track.
+Dispatches `msg` via the runtime when the track's `cuechange` event fires.
+Re-registering for the same element and track index replaces the previous handler.
+
+The `cuechange` event fires on `TextTrack` objects, not on DOM elements, so
+it cannot be handled with a standard `Html.Events` attribute.
+
+    Media.Track.setCueChangeHandler model.mediaId trackIndex CuesChanged
+
+-}
+setCueChangeHandler : MediaId -> TrackIndex -> msg -> Cmd msg
+setCueChangeHandler mediaId (TrackIndex idx) msg =
+    MediaFFI.setCueChangeHandlerCmd Task.perform (Media.unwrapId mediaId) idx msg
+
+
+{-| Deregister the `cuechange` handler for a specific track.
+Removes the event listener and clears the handler registry entry.
+
+    Media.Track.clearCueChangeHandler model.mediaId trackIndex
+
+-}
+clearCueChangeHandler : MediaId -> TrackIndex -> Cmd msg
+clearCueChangeHandler mediaId (TrackIndex idx) =
+    MediaFFI.clearCueChangeHandlerCmd Task.perform (Media.unwrapId mediaId) idx
 
 
 {-| Convert a TrackKind to its HTML attribute string. -}
