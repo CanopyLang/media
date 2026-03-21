@@ -13,6 +13,7 @@ module Media.Video exposing
     , exitFullscreen
     , isFullscreen
     , isFullscreenAvailable
+    , fullscreenElement
     , onFullscreenChange
     , onFullscreenError
     , enterPictureInPicture
@@ -44,7 +45,7 @@ Picture-in-Picture support.
 # Fullscreen
 @docs NavigationUI, navigationUIToString
 @docs requestFullscreen, requestFullscreenWith, exitFullscreen
-@docs isFullscreen, isFullscreenAvailable
+@docs isFullscreen, isFullscreenAvailable, fullscreenElement
 @docs onFullscreenChange, onFullscreenError
 
 # Picture-in-Picture
@@ -239,6 +240,21 @@ onFullscreenChange msg =
 onFullscreenError : msg -> Attribute msg
 onFullscreenError msg =
     Events.on "fullscreenerror" (Decode.succeed msg)
+
+
+{-| Returns the `MediaId` of the element currently in fullscreen mode,
+or `Nothing` if no element is fullscreen.
+
+Reads `document.fullscreenElement` (or the `webkit`-prefixed variant for
+Safari < 16.4). Returns `Nothing` if the element has no `id` attribute.
+
+    Media.Video.fullscreenElement
+        |> Task.perform GotFullscreenElement
+
+-}
+fullscreenElement : Task Never (Maybe MediaId)
+fullscreenElement =
+    MediaFFI.fullscreenElementTask ()
 
 
 {-| Convert a NavigationUI value to its fullscreen option string. -}

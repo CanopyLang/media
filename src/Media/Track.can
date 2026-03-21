@@ -3,10 +3,19 @@ module Media.Track exposing
     , TrackMode(..)
     , TrackIndex(..)
     , Cue
+    , CueSettings
+    , WritingDirection(..)
+    , CueLine(..)
+    , LineAlign(..)
+    , PositionAlign(..)
+    , CueAlign(..)
     , TrackConfig
     , TrackInfo
     , track
     , addTrack
+    , cue
+    , cueWith
+    , defaultCueSettings
     , addCue
     , removeCue
     , setTrackMode
@@ -23,13 +32,18 @@ module Media.Track exposing
 {-| Text track and subtitle management.
 
 Create, add, and control text tracks (subtitles, captions, descriptions,
-chapters). VTT cue construction.
+chapters). VTT cue construction with full positioning support.
 
 # Types
-@docs TrackKind, TrackMode, TrackIndex, Cue, TrackConfig, TrackInfo
+@docs TrackKind, TrackMode, TrackIndex, Cue, CueSettings
+@docs WritingDirection, CueLine, LineAlign, PositionAlign, CueAlign
+@docs TrackConfig, TrackInfo
 
 # HTML Element
 @docs track
+
+# Cue Construction
+@docs cue, cueWith, defaultCueSettings
 
 # Track Management
 @docs addTrack, addCue, removeCue, setTrackMode, getTrackCount
@@ -71,11 +85,78 @@ type TrackIndex
     = TrackIndex Int
 
 
-{-| A single subtitle or caption cue with start time, end time, and text. -}
+{-| Writing direction for vertical text in VTT cues. -}
+type WritingDirection
+    = Horizontal
+    | VerticalGrowingRight
+    | VerticalGrowingLeft
+
+
+{-| The line position of a VTT cue. -}
+type CueLine
+    = LineAuto
+    | LineNumber Float
+
+
+{-| Alignment of the cue box relative to its line position. -}
+type LineAlign
+    = LineStart
+    | LineCenter
+    | LineEnd
+
+
+{-| Alignment of the cue box position within the video frame. -}
+type PositionAlign
+    = PositionAuto
+    | PositionLineLeft
+    | PositionCenter
+    | PositionLineRight
+
+
+{-| Text alignment within the cue box. -}
+type CueAlign
+    = AlignStart
+    | AlignCenter
+    | AlignEnd
+    | AlignLeft
+    | AlignRight
+
+
+{-| Full VTT cue positioning and formatting settings.
+All fields mirror the WebVTT specification attributes on VTTCue.
+
+  - `vertical` — Nothing means horizontal (default). Just VerticalGrowingRight or
+    VerticalGrowingLeft for vertical text layouts.
+  - `snapToLines` — True means `line` is interpreted as a line number; False as a percentage.
+  - `line` — Line position. LineAuto uses the automatic position; LineNumber sets explicitly.
+  - `lineAlign` — Alignment of the cue box at its line position.
+  - `position` — Nothing means automatic. Just 0.0–100.0 as a percentage.
+  - `positionAlign` — Alignment of the box at its position.
+  - `size` — Width of the cue box as a percentage of the video frame (0.0–100.0).
+  - `align` — Text alignment inside the cue box.
+  - `pauseOnExit` — True pauses playback when the cue exits.
+
+-}
+type alias CueSettings =
+    { vertical : Maybe WritingDirection
+    , snapToLines : Bool
+    , line : CueLine
+    , lineAlign : LineAlign
+    , position : Maybe Float
+    , positionAlign : PositionAlign
+    , size : Float
+    , align : CueAlign
+    , pauseOnExit : Bool
+    }
+
+
+{-| A single subtitle or caption cue with start time, end time, text,
+and optional positioning settings. Use `cue` or `cueWith` to construct. -}
 type alias Cue =
     { startTime : Float
     , endTime : Float
     , text : String
+    , settings : Maybe CueSettings
     }
 
 
@@ -130,6 +211,55 @@ track config =
     Html.node "track" allAttrs []
 
 
+{-| Construct a Cue with default settings (no positioning overrides).
+
+    Media.Track.cue 0.0 5.0 "Hello, world!"
+
+-}
+cue : Float -> Float -> String -> Cue
+cue startTime endTime text =
+    { startTime = startTime, endTime = endTime, text = text, settings = Nothing }
+
+
+{-| Construct a Cue with explicit VTT positioning settings.
+
+    Media.Track.cueWith 0.0 5.0 "Hello!"
+        { Media.Track.defaultCueSettings | align = Media.Track.AlignLeft, size = 50.0 }
+
+-}
+cueWith : Float -> Float -> String -> CueSettings -> Cue
+cueWith startTime endTime text settings_ =
+    { startTime = startTime, endTime = endTime, text = text, settings = Just settings_ }
+
+
+{-| Default VTT cue settings matching the WebVTT specification defaults.
+
+    { vertical = Nothing
+    , snapToLines = True
+    , line = LineAuto
+    , lineAlign = LineStart
+    , position = Nothing
+    , positionAlign = PositionAuto
+    , size = 100.0
+    , align = AlignCenter
+    , pauseOnExit = False
+    }
+
+-}
+defaultCueSettings : CueSettings
+defaultCueSettings =
+    { vertical = Nothing
+    , snapToLines = True
+    , line = LineAuto
+    , lineAlign = LineStart
+    , position = Nothing
+    , positionAlign = PositionAuto
+    , size = 100.0
+    , align = AlignCenter
+    , pauseOnExit = False
+    }
+
+
 {-| Add a text track programmatically to a media element.
 Returns the index of the newly created track.
 
@@ -146,14 +276,16 @@ addTrack mediaId kind label language =
 Returns `Err InvalidArgument` if `startTime` is negative, `startTime >= endTime`,
 the track index is out of range, or the element is not found.
 
+Use `cue` or `cueWith` to construct the cue value.
+
     Media.Track.addCue model.mediaId trackIndex
-        { startTime = 0.0, endTime = 5.0, text = "Hello!" }
+        (Media.Track.cue 0.0 5.0 "Hello!")
         |> Task.attempt CueAdded
 
 -}
 addCue : MediaId -> TrackIndex -> Cue -> Task Error ()
-addCue mediaId (TrackIndex idx) cue =
-    MediaFFI.addCueTask (Media.unwrapId mediaId) idx cue.startTime cue.endTime cue.text
+addCue mediaId (TrackIndex idx) c =
+    MediaFFI.addCueTask (Media.unwrapId mediaId) idx c.startTime c.endTime c.text c.settings
 
 
 {-| Remove a cue from a text track by its index within the track.

@@ -1,0 +1,62 @@
+module Media.Capture exposing
+    ( captureFrameAt
+    , drawFrameAt
+    )
+
+
+{-| Frame capture from video elements.
+
+Grab video frames as image data or draw them to canvas elements.
+Useful for thumbnail generation, storyboards, and custom seek previews.
+
+# Capture
+@docs captureFrameAt, drawFrameAt
+
+-}
+
+
+import Media exposing (MediaId, Error)
+import Task exposing (Task)
+
+foreign import javascript "external/media.js" as MediaFFI
+
+
+{-| Capture a video frame at the given time and return it as a PNG data URL.
+
+Seeks to `time`, waits for the `seeked` event, draws the current frame to a
+hidden canvas, and returns `canvas.toDataURL('image/png')`. The hidden canvas
+is removed after capture.
+
+Returns `Err ElementNotFound` if the video element is not in the DOM.
+Returns `Err PermissionDenied` on cross-origin video without CORS headers, or
+if the canvas is tainted by cross-origin content.
+
+The returned string is a `data:image/png;base64,...` URL usable directly
+as an `<img src>` attribute.
+
+    Media.Capture.captureFrameAt model.mediaId 42.5
+        |> Task.attempt GotFrameDataUrl
+
+-}
+captureFrameAt : MediaId -> Float -> Task Error String
+captureFrameAt mediaId time =
+    MediaFFI.captureFrameAtTask (Media.unwrapId mediaId) time
+
+
+{-| Draw a video frame at the given time onto an existing canvas element.
+
+Seeks to `time`, waits for the `seeked` event, and draws the current frame
+onto the `<canvas>` element with the given id using the canvas's current
+`width` and `height`.
+
+Returns `Err ElementNotFound` if the video element or the canvas element
+is not in the DOM.
+Returns `Err PermissionDenied` on cross-origin video without CORS headers.
+
+    Media.Capture.drawFrameAt model.mediaId 42.5 "my-canvas"
+        |> Task.attempt FrameDrawn
+
+-}
+drawFrameAt : MediaId -> Float -> String -> Task Error ()
+drawFrameAt mediaId time canvasId =
+    MediaFFI.drawFrameAtTask (Media.unwrapId mediaId) time canvasId

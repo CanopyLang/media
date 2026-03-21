@@ -9,6 +9,7 @@ module Media exposing
     , Source
     , Preload(..)
     , CrossOrigin(..)
+    , StreamType(..)
     , id
     , source
     , sourceWithType
@@ -32,6 +33,12 @@ module Media exposing
     , setLoop
     , load
     , getState
+    , isLive
+    , getStreamType
+    , seekToLive
+    , livePlaybackEdge
+    , liveLatency
+    , seekToLatency
     , errorToString
     , readyStateToString
     , networkStateToString
@@ -68,6 +75,9 @@ attributes. This is the primary import for most media applications.
 
 # State Query
 @docs getState
+
+# Live Streaming
+@docs StreamType, isLive, getStreamType, seekToLive, livePlaybackEdge, liveLatency, seekToLatency
 
 # Utilities
 @docs readyStateToString, networkStateToString, preloadToString, crossoriginToString
@@ -545,6 +555,87 @@ Reads all properties from the DOM element and returns a State snapshot.
 getState : MediaId -> Task Error State
 getState mediaId =
     MediaFFI.getState (unwrapId mediaId)
+
+
+
+-- LIVE STREAMING
+
+
+{-| Whether the media is live or on-demand content. -}
+type StreamType
+    = Live
+    | OnDemand
+
+
+{-| Check whether the media element is playing live content.
+Returns True if `duration === Infinity`, which the browser sets for live streams.
+
+    Media.isLive model.mediaId
+        |> Task.perform GotIsLive
+
+-}
+isLive : MediaId -> Task Never Bool
+isLive mediaId =
+    MediaFFI.isLiveTask (unwrapId mediaId)
+
+
+{-| Get whether the media is live or on-demand.
+Returns `Live` if `duration === Infinity`, otherwise `OnDemand`.
+
+    Media.getStreamType model.mediaId
+        |> Task.perform GotStreamType
+
+-}
+getStreamType : MediaId -> Task Never StreamType
+getStreamType mediaId =
+    MediaFFI.getStreamTypeTask (unwrapId mediaId)
+
+
+{-| Seek to the live edge — the furthest seekable point in the stream.
+Sets `currentTime` to `seekable.end(seekable.length - 1)`. Fire-and-forget.
+
+    Media.seekToLive model.mediaId
+
+-}
+seekToLive : MediaId -> Cmd msg
+seekToLive mediaId =
+    MediaFFI.seekToLiveCmd Task.perform (unwrapId mediaId)
+
+
+{-| Returns the live playback edge position in seconds.
+Reads `seekable.end(seekable.length - 1)`. Returns 0 if there are no
+seekable ranges.
+
+    Media.livePlaybackEdge model.mediaId
+        |> Task.perform GotLiveEdge
+
+-}
+livePlaybackEdge : MediaId -> Task Never Float
+livePlaybackEdge mediaId =
+    MediaFFI.livePlaybackEdgeTask (unwrapId mediaId)
+
+
+{-| Returns how far behind the live edge the player is, in seconds.
+Computed as `livePlaybackEdge - currentTime`.
+
+    Media.liveLatency model.mediaId
+        |> Task.perform GotLatency
+
+-}
+liveLatency : MediaId -> Task Never Float
+liveLatency mediaId =
+    MediaFFI.liveLatencyTask (unwrapId mediaId)
+
+
+{-| Seek to a position `targetLatency` seconds behind the live edge.
+Clamps the target to the seekable range. Fire-and-forget.
+
+    Media.seekToLatency model.mediaId 3.0
+
+-}
+seekToLatency : MediaId -> Float -> Cmd msg
+seekToLatency mediaId targetLatency =
+    MediaFFI.seekToLatencyCmd Task.perform (unwrapId mediaId) targetLatency
 
 
 

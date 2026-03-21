@@ -574,13 +574,107 @@ var addTrack = F4(function(id, kind, label, language)
 
 
 /**
+ * Apply CueSettings fields to a VTTCue object when settings is Just.
+ * settings is a Maybe CueSettings from Canopy.
+ */
+function _Media_applyCueSettings(vttCue, settings) {
+	var isJust = __canopy_debug ? (settings.$ === 'Just') : (settings.$ === 0);
+	if (!isJust) { return; }
+	var s = settings.a;
+	// vertical (Maybe WritingDirection)
+	var vertIsJust = __canopy_debug ? (s.vertical.$ === 'Just') : (s.vertical.$ === 0);
+	if (vertIsJust) {
+		var dir = s.vertical.a;
+		if (__canopy_debug) {
+			if (dir.$ === 'VerticalGrowingRight')      { vttCue.vertical = 'rl'; }
+			else if (dir.$ === 'VerticalGrowingLeft')  { vttCue.vertical = 'lr'; }
+			else                                       { vttCue.vertical = ''; }
+		} else {
+			if (dir.$ === 1)      { vttCue.vertical = 'rl'; }
+			else if (dir.$ === 2) { vttCue.vertical = 'lr'; }
+			else                  { vttCue.vertical = ''; }
+		}
+	}
+	// snapToLines
+	vttCue.snapToLines = !!s.snapToLines;
+	// line (CueLine)
+	var lineIsAuto = __canopy_debug ? (s.line.$ === 'LineAuto') : (s.line.$ === 0);
+	if (lineIsAuto) {
+		vttCue.line = 'auto';
+	} else {
+		vttCue.line = s.line.a;
+	}
+	// lineAlign (LineAlign)
+	if (__canopy_debug) {
+		switch (s.lineAlign.$) {
+			case 'LineStart':  vttCue.lineAlign = 'start'; break;
+			case 'LineCenter': vttCue.lineAlign = 'center'; break;
+			default:           vttCue.lineAlign = 'end'; break;
+		}
+	} else {
+		switch (s.lineAlign.$) {
+			case 0: vttCue.lineAlign = 'start'; break;
+			case 1: vttCue.lineAlign = 'center'; break;
+			default: vttCue.lineAlign = 'end'; break;
+		}
+	}
+	// position (Maybe Float)
+	var posIsJust = __canopy_debug ? (s.position.$ === 'Just') : (s.position.$ === 0);
+	if (posIsJust) {
+		vttCue.position = s.position.a;
+	} else {
+		vttCue.position = 'auto';
+	}
+	// positionAlign (PositionAlign)
+	if (__canopy_debug) {
+		switch (s.positionAlign.$) {
+			case 'PositionLineLeft':  vttCue.positionAlign = 'line-left'; break;
+			case 'PositionCenter':    vttCue.positionAlign = 'center'; break;
+			case 'PositionLineRight': vttCue.positionAlign = 'line-right'; break;
+			default:                  vttCue.positionAlign = 'auto'; break;
+		}
+	} else {
+		switch (s.positionAlign.$) {
+			case 1: vttCue.positionAlign = 'line-left'; break;
+			case 2: vttCue.positionAlign = 'center'; break;
+			case 3: vttCue.positionAlign = 'line-right'; break;
+			default: vttCue.positionAlign = 'auto'; break;
+		}
+	}
+	// size
+	vttCue.size = s.size;
+	// align (CueAlign)
+	if (__canopy_debug) {
+		switch (s.align.$) {
+			case 'AlignStart':  vttCue.align = 'start'; break;
+			case 'AlignCenter': vttCue.align = 'center'; break;
+			case 'AlignEnd':    vttCue.align = 'end'; break;
+			case 'AlignLeft':   vttCue.align = 'left'; break;
+			default:            vttCue.align = 'right'; break;
+		}
+	} else {
+		switch (s.align.$) {
+			case 0: vttCue.align = 'start'; break;
+			case 1: vttCue.align = 'center'; break;
+			case 2: vttCue.align = 'end'; break;
+			case 3: vttCue.align = 'left'; break;
+			default: vttCue.align = 'right'; break;
+		}
+	}
+	// pauseOnExit
+	vttCue.pauseOnExit = !!s.pauseOnExit;
+}
+
+
+/**
  * Add a cue to a text track as a Task. Validates times and track bounds.
+ * Accepts an optional CueSettings (Maybe CueSettings) to apply VTT positioning.
  * Fails with InvalidArgument if startTime < 0, startTime >= endTime,
  * or the track index is out of range. Fails with ElementNotFound if missing.
- * @canopy-type String -> Int -> Float -> Float -> String -> a
+ * @canopy-type String -> Int -> Float -> Float -> String -> a -> b
  * @name addCueTask
  */
-var addCueTask = F5(function(id, trackIdx, startTime, endTime, text)
+var addCueTask = F6(function(id, trackIdx, startTime, endTime, text, settings)
 {
 	return _Scheduler_binding(function(callback)
 	{
@@ -593,7 +687,9 @@ var addCueTask = F5(function(id, trackIdx, startTime, endTime, text)
 			callback(_Scheduler_fail(_Media_invalidArgument())); return;
 		}
 		try {
-			el.textTracks[trackIdx].addCue(new VTTCue(startTime, endTime, text));
+			var vttCue = new VTTCue(startTime, endTime, text);
+			_Media_applyCueSettings(vttCue, settings);
+			el.textTracks[trackIdx].addCue(vttCue);
 			callback(_Scheduler_succeed(_Utils_Tuple0));
 		} catch(e) {
 			callback(_Scheduler_fail(_Media_invalidArgument()));
@@ -771,7 +867,7 @@ var getActiveCuesTask = F2(function(id, trackIdx)
 			for (var i = activeCues.length - 1; i >= 0; i--) {
 				var cue = activeCues[i];
 				result = _Media_cons(
-					{ startTime: cue.startTime, endTime: cue.endTime, text: cue.text || '' },
+					{ startTime: cue.startTime, endTime: cue.endTime, text: cue.text || '', settings: _Media_nothing },
 					result
 				);
 			}
@@ -1373,5 +1469,366 @@ function queryDecodingTask(config)
 				callback(_Scheduler_succeed(fallback));
 			}
 		);
+	});
+}
+
+
+// ============================================================================
+// FRAME CAPTURE
+// ============================================================================
+
+/**
+ * Capture a video frame at the given time and return as a PNG data URL.
+ * Seeks to time, waits for seeked, draws to a hidden canvas, returns toDataURL.
+ * Fails with ElementNotFound if video not in DOM, PermissionDenied on CORS taint.
+ * @canopy-type String -> Float -> a
+ * @name captureFrameAtTask
+ */
+var captureFrameAtTask = F2(function(id, time)
+{
+	return _Scheduler_binding(function(callback)
+	{
+		var el = _Media_findElement(id);
+		if (!el) { callback(_Scheduler_fail(_Media_elementNotFound())); return; }
+		var canvas = document.createElement('canvas');
+		canvas.width = el.videoWidth || 640;
+		canvas.height = el.videoHeight || 360;
+		canvas.style.display = 'none';
+		document.body.appendChild(canvas);
+
+		function onSeeked() {
+			el.removeEventListener('seeked', onSeeked);
+			try {
+				var ctx = canvas.getContext('2d');
+				ctx.drawImage(el, 0, 0, canvas.width, canvas.height);
+				var dataUrl = canvas.toDataURL('image/png');
+				document.body.removeChild(canvas);
+				callback(_Scheduler_succeed(dataUrl));
+			} catch(e) {
+				if (document.body.contains(canvas)) { document.body.removeChild(canvas); }
+				callback(_Scheduler_fail(_Media_permissionDenied()));
+			}
+		}
+
+		el.addEventListener('seeked', onSeeked);
+		try {
+			el.currentTime = time;
+		} catch(e) {
+			el.removeEventListener('seeked', onSeeked);
+			if (document.body.contains(canvas)) { document.body.removeChild(canvas); }
+			callback(_Scheduler_fail(_Media_permissionDenied()));
+		}
+	});
+});
+
+
+/**
+ * Draw a video frame at the given time onto an existing canvas element.
+ * Fails with ElementNotFound if video or canvas not in DOM, PermissionDenied on CORS taint.
+ * @canopy-type String -> Float -> String -> a
+ * @name drawFrameAtTask
+ */
+var drawFrameAtTask = F3(function(id, time, canvasId)
+{
+	return _Scheduler_binding(function(callback)
+	{
+		var el = _Media_findElement(id);
+		if (!el) { callback(_Scheduler_fail(_Media_elementNotFound())); return; }
+		var canvas = document.getElementById(canvasId);
+		if (!canvas || typeof canvas.getContext !== 'function') {
+			callback(_Scheduler_fail(_Media_elementNotFound())); return;
+		}
+
+		function onSeeked() {
+			el.removeEventListener('seeked', onSeeked);
+			try {
+				var ctx = canvas.getContext('2d');
+				ctx.drawImage(el, 0, 0, canvas.width, canvas.height);
+				callback(_Scheduler_succeed(_Utils_Tuple0));
+			} catch(e) {
+				callback(_Scheduler_fail(_Media_permissionDenied()));
+			}
+		}
+
+		el.addEventListener('seeked', onSeeked);
+		try {
+			el.currentTime = time;
+		} catch(e) {
+			el.removeEventListener('seeked', onSeeked);
+			callback(_Scheduler_fail(_Media_permissionDenied()));
+		}
+	});
+});
+
+
+// ============================================================================
+// REMOTE PLAYBACK
+// ============================================================================
+
+// Module-level registry: maps element id -> watchId (for cancelWatchAvailability)
+var _Media_remoteWatchIds = {};
+
+
+/**
+ * Watch remote playback availability. Fires callback when devices appear/disappear.
+ * Uses video.remote.watchAvailability (W3C) with Safari webkit fallback.
+ * @canopy-type a -> String -> b -> c
+ * @name watchRemoteAvailabilityCmd
+ */
+var watchRemoteAvailabilityCmd = F3(function(taskPerform, id, toMsg)
+{
+	return A2(taskPerform, _Basics_never, _Scheduler_binding(function(callback)
+	{
+		var el = _Media_findElement(id);
+		if (el) {
+			if (el.remote && typeof el.remote.watchAvailability === 'function') {
+				// W3C Remote Playback API
+				el.remote.watchAvailability(function(available) {
+					A2(taskPerform, _Basics_identity, _Scheduler_succeed(A1(toMsg, available)));
+				}).then(function(watchId) {
+					_Media_remoteWatchIds[id] = { type: 'w3c', id: watchId, el: el };
+				}, function() {});
+			} else {
+				// Safari webkit fallback
+				var listener = function() {
+					var available = !!el.webkitCurrentPlaybackTargetIsWireless;
+					A2(taskPerform, _Basics_identity, _Scheduler_succeed(A1(toMsg, available)));
+				};
+				_Media_remoteWatchIds[id] = { type: 'webkit', listener: listener, el: el };
+				el.addEventListener('webkitCurrentPlaybackTargetIsWirelessChanged', listener);
+			}
+		}
+		callback(_Scheduler_succeed(_Utils_Tuple0));
+	}));
+});
+
+
+/**
+ * Cancel a remote availability watch.
+ * @canopy-type a -> String -> b
+ * @name cancelRemoteAvailabilityWatchCmd
+ */
+var cancelRemoteAvailabilityWatchCmd = F2(function(taskPerform, id)
+{
+	return A2(taskPerform, _Basics_never, _Scheduler_binding(function(callback)
+	{
+		var entry = _Media_remoteWatchIds[id];
+		if (entry) {
+			if (entry.type === 'w3c' && entry.el.remote && typeof entry.el.remote.cancelWatchAvailability === 'function') {
+				try { entry.el.remote.cancelWatchAvailability(entry.id); } catch(e) {}
+			} else if (entry.type === 'webkit' && entry.listener) {
+				entry.el.removeEventListener('webkitCurrentPlaybackTargetIsWirelessChanged', entry.listener);
+			}
+			delete _Media_remoteWatchIds[id];
+		}
+		callback(_Scheduler_succeed(_Utils_Tuple0));
+	}));
+});
+
+
+/**
+ * Show the remote playback device picker.
+ * Uses video.remote.prompt() (W3C) or webkitShowPlaybackTargetPicker() on Safari.
+ * Fails with NotSupported if unavailable; PermissionDenied if outside user gesture.
+ * @canopy-type String -> a
+ * @name remotePromptTask
+ */
+function remotePromptTask(id)
+{
+	return _Scheduler_binding(function(callback)
+	{
+		var el = _Media_findElement(id);
+		if (!el) { callback(_Scheduler_fail(_Media_elementNotFound())); return; }
+		if (el.remote && typeof el.remote.prompt === 'function') {
+			el.remote.prompt().then(
+				function() { callback(_Scheduler_succeed(_Utils_Tuple0)); },
+				function(err) {
+					if (err && err.name === 'InvalidStateError') {
+						callback(_Scheduler_fail(_Media_permissionDenied()));
+					} else {
+						callback(_Scheduler_fail(_Media_notSupported()));
+					}
+				}
+			);
+		} else if (typeof el.webkitShowPlaybackTargetPicker === 'function') {
+			try {
+				el.webkitShowPlaybackTargetPicker();
+				callback(_Scheduler_succeed(_Utils_Tuple0));
+			} catch(e) {
+				callback(_Scheduler_fail(_Media_permissionDenied()));
+			}
+		} else {
+			callback(_Scheduler_fail(_Media_notSupported()));
+		}
+	});
+}
+
+
+/**
+ * Get the current remote playback connection state.
+ * Returns Disconnected(0), Connecting(1), Connected(2).
+ * @canopy-type String -> a
+ * @name getRemoteStateTask
+ */
+function getRemoteStateTask(id)
+{
+	return _Scheduler_binding(function(callback)
+	{
+		var el = _Media_findElement(id);
+		var state = (el && el.remote) ? el.remote.state : 'disconnected';
+		var result;
+		if (__canopy_debug) {
+			if (state === 'connecting')  { result = { $: 'Connecting' }; }
+			else if (state === 'connected') { result = { $: 'Connected' }; }
+			else { result = { $: 'Disconnected' }; }
+		} else {
+			if (state === 'connecting')  { result = { $: 1 }; }
+			else if (state === 'connected') { result = { $: 2 }; }
+			else { result = { $: 0 }; }
+		}
+		callback(_Scheduler_succeed(result));
+	});
+}
+
+
+// ============================================================================
+// LIVE STREAMING HELPERS
+// ============================================================================
+
+/**
+ * Check whether the media is live (duration === Infinity).
+ * @canopy-type String -> a
+ * @name isLiveTask
+ */
+function isLiveTask(id)
+{
+	return _Scheduler_binding(function(callback)
+	{
+		var el = _Media_findElement(id);
+		callback(_Scheduler_succeed(!!(el && el.duration === Infinity)));
+	});
+}
+
+
+/**
+ * Get the stream type: Live(0) if duration === Infinity, else OnDemand(1).
+ * @canopy-type String -> a
+ * @name getStreamTypeTask
+ */
+function getStreamTypeTask(id)
+{
+	return _Scheduler_binding(function(callback)
+	{
+		var el = _Media_findElement(id);
+		var live = !!(el && el.duration === Infinity);
+		var result;
+		if (__canopy_debug) {
+			result = live ? { $: 'Live' } : { $: 'OnDemand' };
+		} else {
+			result = live ? { $: 0 } : { $: 1 };
+		}
+		callback(_Scheduler_succeed(result));
+	});
+}
+
+
+/**
+ * Seek to the live edge (seekable.end(seekable.length - 1)) as a fire-and-forget Cmd.
+ * @canopy-type a -> String -> b
+ * @name seekToLiveCmd
+ */
+var seekToLiveCmd = F2(function(taskPerform, id)
+{
+	return A2(taskPerform, _Basics_never, _Scheduler_binding(function(callback)
+	{
+		var el = _Media_findElement(id);
+		if (el && el.seekable && el.seekable.length > 0) {
+			try { el.currentTime = el.seekable.end(el.seekable.length - 1); } catch(e) {}
+		}
+		callback(_Scheduler_succeed(_Utils_Tuple0));
+	}));
+});
+
+
+/**
+ * Return the live playback edge position in seconds, or 0 if no seekable ranges.
+ * @canopy-type String -> a
+ * @name livePlaybackEdgeTask
+ */
+function livePlaybackEdgeTask(id)
+{
+	return _Scheduler_binding(function(callback)
+	{
+		var el = _Media_findElement(id);
+		var edge = (el && el.seekable && el.seekable.length > 0)
+			? el.seekable.end(el.seekable.length - 1)
+			: 0;
+		callback(_Scheduler_succeed(edge));
+	});
+}
+
+
+/**
+ * Return how far behind the live edge the player is (liveEdge - currentTime).
+ * @canopy-type String -> a
+ * @name liveLatencyTask
+ */
+function liveLatencyTask(id)
+{
+	return _Scheduler_binding(function(callback)
+	{
+		var el = _Media_findElement(id);
+		var edge = (el && el.seekable && el.seekable.length > 0)
+			? el.seekable.end(el.seekable.length - 1)
+			: 0;
+		var latency = el ? Math.max(0, edge - el.currentTime) : 0;
+		callback(_Scheduler_succeed(latency));
+	});
+}
+
+
+/**
+ * Seek to (liveEdge - targetLatency), clamped to the seekable range.
+ * @canopy-type a -> String -> Float -> b
+ * @name seekToLatencyCmd
+ */
+var seekToLatencyCmd = F3(function(taskPerform, id, targetLatency)
+{
+	return A2(taskPerform, _Basics_never, _Scheduler_binding(function(callback)
+	{
+		var el = _Media_findElement(id);
+		if (el && el.seekable && el.seekable.length > 0) {
+			var edge = el.seekable.end(el.seekable.length - 1);
+			var start = el.seekable.start(0);
+			var target = Math.max(start, Math.min(edge, edge - targetLatency));
+			try { el.currentTime = target; } catch(e) {}
+		}
+		callback(_Scheduler_succeed(_Utils_Tuple0));
+	}));
+});
+
+
+// ============================================================================
+// FULLSCREEN ELEMENT QUERY
+// ============================================================================
+
+/**
+ * Return the MediaId of the element currently in fullscreen, or Nothing.
+ * Checks both document.fullscreenElement and webkitFullscreenElement for Safari.
+ * Returns Nothing if no element is fullscreen or the element has no id attribute.
+ * @canopy-type () -> a
+ * @name fullscreenElementTask
+ */
+function fullscreenElementTask(_v)
+{
+	return _Scheduler_binding(function(callback)
+	{
+		var el = document.fullscreenElement || document.webkitFullscreenElement;
+		if (!el || typeof el.id !== 'string' || !el.id) {
+			callback(_Scheduler_succeed(_Media_nothing));
+		} else {
+			var mediaId = __canopy_debug ? { $: 'MediaId', a: el.id } : { $: 0, a: el.id };
+			callback(_Scheduler_succeed(_Media_just(mediaId)));
+		}
 	});
 }

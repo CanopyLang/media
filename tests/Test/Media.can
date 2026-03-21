@@ -10,6 +10,8 @@ import Media.Track
 import Media.Session
 import Media.Events
 import Media.Capabilities
+import Media.Capture
+import Media.RemotePlayback
 import Html
 import Html.Attributes as Attr
 import Json.Decode as Decode
@@ -38,10 +40,14 @@ tests =
         , videoTests
         , fullscreenTests
         , trackTests
+        , cueSettingsTests
         , sessionTests
         , eventsTests
         , videoEventsTests
         , capabilitiesTests
+        , captureTests
+        , remotePlaybackTests
+        , liveStreamingTests
         ]
 
 
@@ -123,14 +129,12 @@ sourceTests =
                 let
                     _ = Media.sourceElement (Media.source "song.mp3")
                 in
-                -- Structural: verifies sourceElement compiles and runs without error
                 Expect.pass
         , test "sourceElement creates an element from source with type" <|
             \() ->
                 let
                     _ = Media.sourceElement (Media.sourceWithType "song.opus" "audio/opus")
                 in
-                -- Structural: verifies sourceElement compiles and runs without error
                 Expect.pass
         ]
 
@@ -484,6 +488,13 @@ fullscreenTests =
                     _ = Media.Video.onFullscreenError ()
                 in
                 Expect.pass
+        , test "fullscreenElement compiles" <|
+            \() ->
+                let
+                    _ : Task.Task Never (Maybe Media.MediaId)
+                    _ = Media.Video.fullscreenElement
+                in
+                Expect.pass
         ]
 
 
@@ -538,12 +549,20 @@ trackTests =
                     _ = Media.Track.getActiveCues (Media.id "v") (Media.Track.TrackIndex 0)
                 in
                 Expect.pass
-        , test "addCue returns Task Error ()" <|
+        , test "addCue returns Task Error () using cue constructor" <|
             \() ->
                 let
                     _ : Task.Task Media.Error ()
                     _ = Media.Track.addCue (Media.id "v") (Media.Track.TrackIndex 0)
-                            { startTime = 0.0, endTime = 5.0, text = "Hello!" }
+                            (Media.Track.cue 0.0 5.0 "Hello!")
+                in
+                Expect.pass
+        , test "addCue with cueWith constructor" <|
+            \() ->
+                let
+                    _ : Task.Task Media.Error ()
+                    _ = Media.Track.addCue (Media.id "v") (Media.Track.TrackIndex 0)
+                            (Media.Track.cueWith 0.0 5.0 "Hello!" Media.Track.defaultCueSettings)
                 in
                 Expect.pass
         , test "removeCue returns Task Error ()" <|
@@ -564,7 +583,7 @@ trackTests =
             \() ->
                 let
                     _ = Media.Track.addCue (Media.id "v") (Media.Track.TrackIndex 0)
-                            { startTime = 0.0, endTime = 5.0, text = "Hello!" }
+                            (Media.Track.cue 0.0 5.0 "Hello!")
                             |> Task.attempt (\_ -> ())
                 in
                 Expect.pass
@@ -580,6 +599,102 @@ trackTests =
                     _ = Media.Track.clearCueChangeHandler (Media.id "v") (Media.Track.TrackIndex 0)
                 in
                 Expect.pass
+        ]
+
+
+
+-- CUE SETTINGS
+
+
+cueSettingsTests : Test
+cueSettingsTests =
+    describe "Media.Track CueSettings"
+        [ test "cue creates Cue with settings Nothing" <|
+            \() ->
+                let
+                    c = Media.Track.cue 1.0 2.0 "Test"
+                in
+                Expect.equal c.settings Nothing
+        , test "cue startTime is correct" <|
+            \() ->
+                let
+                    c = Media.Track.cue 1.5 3.0 "Test"
+                in
+                Expect.equal c.startTime 1.5
+        , test "cue endTime is correct" <|
+            \() ->
+                let
+                    c = Media.Track.cue 1.5 3.0 "Test"
+                in
+                Expect.equal c.endTime 3.0
+        , test "cue text is correct" <|
+            \() ->
+                let
+                    c = Media.Track.cue 0.0 5.0 "Hello, world!"
+                in
+                Expect.equal c.text "Hello, world!"
+        , test "cueWith creates Cue with Just settings" <|
+            \() ->
+                let
+                    c = Media.Track.cueWith 0.0 5.0 "Test" Media.Track.defaultCueSettings
+                in
+                Expect.equal c.settings (Just Media.Track.defaultCueSettings)
+        , test "defaultCueSettings snapToLines is True" <|
+            \() ->
+                Media.Track.defaultCueSettings.snapToLines
+                    |> Expect.equal True
+        , test "defaultCueSettings size is 100.0" <|
+            \() ->
+                Media.Track.defaultCueSettings.size
+                    |> Expect.equal 100.0
+        , test "defaultCueSettings vertical is Nothing" <|
+            \() ->
+                Media.Track.defaultCueSettings.vertical
+                    |> Expect.equal Nothing
+        , test "defaultCueSettings position is Nothing" <|
+            \() ->
+                Media.Track.defaultCueSettings.position
+                    |> Expect.equal Nothing
+        , test "defaultCueSettings line is LineAuto" <|
+            \() ->
+                Media.Track.defaultCueSettings.line
+                    |> Expect.equal Media.Track.LineAuto
+        , test "defaultCueSettings lineAlign is LineStart" <|
+            \() ->
+                Media.Track.defaultCueSettings.lineAlign
+                    |> Expect.equal Media.Track.LineStart
+        , test "defaultCueSettings positionAlign is PositionAuto" <|
+            \() ->
+                Media.Track.defaultCueSettings.positionAlign
+                    |> Expect.equal Media.Track.PositionAuto
+        , test "defaultCueSettings align is AlignCenter" <|
+            \() ->
+                Media.Track.defaultCueSettings.align
+                    |> Expect.equal Media.Track.AlignCenter
+        , test "defaultCueSettings pauseOnExit is False" <|
+            \() ->
+                Media.Track.defaultCueSettings.pauseOnExit
+                    |> Expect.equal False
+        , test "cueWith with custom size" <|
+            \() ->
+                let
+                    settings = { Media.Track.defaultCueSettings | size = 50.0 }
+                    c = Media.Track.cueWith 0.0 5.0 "Test" settings
+                in
+                Expect.equal c.settings (Just { Media.Track.defaultCueSettings | size = 50.0 })
+        , test "cueWith with vertical writing direction" <|
+            \() ->
+                let
+                    settings = { Media.Track.defaultCueSettings | vertical = Just Media.Track.VerticalGrowingRight }
+                    c = Media.Track.cueWith 0.0 5.0 "Test" settings
+                in
+                Expect.equal (Maybe.map .vertical c.settings) (Just (Just Media.Track.VerticalGrowingRight))
+        , test "CueLine LineNumber holds value" <|
+            \() ->
+                let
+                    settings = { Media.Track.defaultCueSettings | line = Media.Track.LineNumber 3.0 }
+                in
+                Expect.equal settings.line (Media.Track.LineNumber 3.0)
         ]
 
 
@@ -705,7 +820,6 @@ eventsTests =
                 let
                     _ = Media.Events.onPlay ()
                 in
-                -- No decoded data to assert; verifies the attribute is created without error
                 Expect.pass
         , test "onPause creates an attribute" <|
             \() ->
@@ -888,7 +1002,6 @@ eventsTests =
                 let
                     _ = Media.Events.onLoadStart ()
                 in
-                -- No decoded data; structural test for the new event handler
                 Expect.pass
         , test "onSuspend creates an attribute" <|
             \() ->
@@ -935,7 +1048,6 @@ videoEventsTests =
                 let
                     _ = Media.Video.onEnterPictureInPicture ()
                 in
-                -- No decoded data; structural test for the PiP event handler
                 Expect.pass
         , test "onLeavePictureInPicture creates an attribute" <|
             \() ->
@@ -1027,6 +1139,171 @@ capabilitiesTests =
                                 , samplerate = 44100
                                 }
                             }
+                in
+                Expect.pass
+        ]
+
+
+
+-- CAPTURE
+
+
+captureTests : Test
+captureTests =
+    describe "Media.Capture"
+        [ test "captureFrameAt returns Task Error String" <|
+            \() ->
+                let
+                    _ : Task.Task Media.Error String
+                    _ = Media.Capture.captureFrameAt (Media.id "v") 42.5
+                in
+                Expect.pass
+        , test "captureFrameAt with time zero compiles" <|
+            \() ->
+                let
+                    _ = Media.Capture.captureFrameAt (Media.id "my-video") 0.0
+                in
+                Expect.pass
+        , test "captureFrameAt can be attempted" <|
+            \() ->
+                let
+                    _ = Media.Capture.captureFrameAt (Media.id "v") 10.5
+                        |> Task.attempt (\_ -> ())
+                in
+                Expect.pass
+        , test "drawFrameAt returns Task Error ()" <|
+            \() ->
+                let
+                    _ : Task.Task Media.Error ()
+                    _ = Media.Capture.drawFrameAt (Media.id "v") 42.5 "thumb-canvas"
+                in
+                Expect.pass
+        , test "drawFrameAt can be attempted" <|
+            \() ->
+                let
+                    _ = Media.Capture.drawFrameAt (Media.id "v") 5.0 "my-canvas"
+                        |> Task.attempt (\_ -> ())
+                in
+                Expect.pass
+        ]
+
+
+
+-- REMOTE PLAYBACK
+
+
+remotePlaybackTests : Test
+remotePlaybackTests =
+    describe "Media.RemotePlayback"
+        [ test "RemotePlaybackState constructors exist" <|
+            \() ->
+                let
+                    states =
+                        [ Media.RemotePlayback.Disconnected
+                        , Media.RemotePlayback.Connecting
+                        , Media.RemotePlayback.Connected
+                        ]
+                in
+                List.length states
+                    |> Expect.equal 3
+        , test "watchRemoteAvailability compiles" <|
+            \() ->
+                let
+                    _ = Media.RemotePlayback.watchRemoteAvailability (Media.id "v") (\_ -> ())
+                in
+                Expect.pass
+        , test "cancelRemoteAvailabilityWatch compiles" <|
+            \() ->
+                let
+                    _ = Media.RemotePlayback.cancelRemoteAvailabilityWatch (Media.id "v")
+                in
+                Expect.pass
+        , test "prompt returns Task Error ()" <|
+            \() ->
+                let
+                    _ : Task.Task Media.Error ()
+                    _ = Media.RemotePlayback.prompt (Media.id "v")
+                in
+                Expect.pass
+        , test "getRemoteState returns Task Never RemotePlaybackState" <|
+            \() ->
+                let
+                    _ : Task.Task Never Media.RemotePlayback.RemotePlaybackState
+                    _ = Media.RemotePlayback.getRemoteState (Media.id "v")
+                in
+                Expect.pass
+        , test "onRemoteConnect creates an attribute" <|
+            \() ->
+                let
+                    _ = Media.RemotePlayback.onRemoteConnect ()
+                in
+                Expect.pass
+        , test "onRemoteDisconnect creates an attribute" <|
+            \() ->
+                let
+                    _ = Media.RemotePlayback.onRemoteDisconnect ()
+                in
+                Expect.pass
+        ]
+
+
+
+-- LIVE STREAMING
+
+
+liveStreamingTests : Test
+liveStreamingTests =
+    describe "Media live streaming"
+        [ test "StreamType Live exists" <|
+            \() ->
+                let
+                    _ = Media.Live
+                in
+                Expect.pass
+        , test "StreamType OnDemand exists" <|
+            \() ->
+                let
+                    _ = Media.OnDemand
+                in
+                Expect.pass
+        , test "isLive returns Task Never Bool" <|
+            \() ->
+                let
+                    _ : Task.Task Never Bool
+                    _ = Media.isLive (Media.id "v")
+                in
+                Expect.pass
+        , test "getStreamType returns Task Never StreamType" <|
+            \() ->
+                let
+                    _ : Task.Task Never Media.StreamType
+                    _ = Media.getStreamType (Media.id "v")
+                in
+                Expect.pass
+        , test "seekToLive compiles" <|
+            \() ->
+                let
+                    _ = Media.seekToLive (Media.id "v")
+                in
+                Expect.pass
+        , test "livePlaybackEdge returns Task Never Float" <|
+            \() ->
+                let
+                    _ : Task.Task Never Float
+                    _ = Media.livePlaybackEdge (Media.id "v")
+                in
+                Expect.pass
+        , test "liveLatency returns Task Never Float" <|
+            \() ->
+                let
+                    _ : Task.Task Never Float
+                    _ = Media.liveLatency (Media.id "v")
+                in
+                Expect.pass
+        , test "seekToLatency compiles" <|
+            \() ->
+                let
+                    _ = Media.seekToLatency (Media.id "v") 3.0
                 in
                 Expect.pass
         ]

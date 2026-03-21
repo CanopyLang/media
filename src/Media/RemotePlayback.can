@@ -1,0 +1,123 @@
+module Media.RemotePlayback exposing
+    ( RemotePlaybackState(..)
+    , watchRemoteAvailability
+    , cancelRemoteAvailabilityWatch
+    , prompt
+    , getRemoteState
+    , onRemoteConnect
+    , onRemoteDisconnect
+    )
+
+
+{-| Remote Playback API bindings for Chromecast and AirPlay.
+
+Provides access to the Remote Playback API (W3C) with a Safari fallback
+using the `webkit`-prefixed interface. Enables device discovery, connection
+prompting, and state tracking for external display targets.
+
+# Types
+@docs RemotePlaybackState
+
+# Availability
+@docs watchRemoteAvailability, cancelRemoteAvailabilityWatch
+
+# Control
+@docs prompt, getRemoteState
+
+# Events
+@docs onRemoteConnect, onRemoteDisconnect
+
+-}
+
+
+import Html exposing (Attribute)
+import Html.Events as Events
+import Json.Decode as Decode
+import Media exposing (MediaId, Error)
+import Task exposing (Task)
+
+foreign import javascript "external/media.js" as MediaFFI
+
+
+{-| The connection state of the remote playback session. -}
+type RemotePlaybackState
+    = Disconnected
+    | Connecting
+    | Connected
+
+
+{-| Watch for remote playback device availability changes.
+
+Calls `video.remote.watchAvailability` (W3C) and fires the callback whenever
+the availability of remote playback devices changes.
+
+Safari fallback: listens to the `webkitCurrentPlaybackTargetIsWirelessChanged`
+event on the video element.
+
+The watch is cancelled via `cancelRemoteAvailabilityWatch`.
+
+    Media.RemotePlayback.watchRemoteAvailability model.mediaId RemoteAvailabilityChanged
+
+-}
+watchRemoteAvailability : MediaId -> (Bool -> msg) -> Cmd msg
+watchRemoteAvailability mediaId toMsg =
+    MediaFFI.watchRemoteAvailabilityCmd Task.perform (Media.unwrapId mediaId) toMsg
+
+
+{-| Cancel a previously registered remote availability watch.
+
+Calls `video.remote.cancelWatchAvailability()` and removes the stored watch ID.
+
+    Media.RemotePlayback.cancelRemoteAvailabilityWatch model.mediaId
+
+-}
+cancelRemoteAvailabilityWatch : MediaId -> Cmd msg
+cancelRemoteAvailabilityWatch mediaId =
+    MediaFFI.cancelRemoteAvailabilityWatchCmd Task.perform (Media.unwrapId mediaId)
+
+
+{-| Show the remote playback device picker.
+
+Calls `video.remote.prompt()` (W3C). Falls back to
+`video.webkitShowPlaybackTargetPicker()` on Safari.
+
+Returns `Err NotSupported` if the Remote Playback API is unavailable.
+Returns `Err PermissionDenied` if called outside a user gesture.
+
+Must be called from a user gesture (click, keydown).
+
+    Media.RemotePlayback.prompt model.mediaId
+        |> Task.attempt RemotePromptResult
+
+-}
+prompt : MediaId -> Task Error ()
+prompt mediaId =
+    MediaFFI.remotePromptTask (Media.unwrapId mediaId)
+
+
+{-| Get the current remote playback connection state.
+
+Reads `video.remote.state` and returns the typed connection state.
+Returns `Disconnected` if the Remote Playback API is unavailable.
+
+    Media.RemotePlayback.getRemoteState model.mediaId
+        |> Task.perform GotRemoteState
+
+-}
+getRemoteState : MediaId -> Task Never RemotePlaybackState
+getRemoteState mediaId =
+    MediaFFI.getRemoteStateTask (Media.unwrapId mediaId)
+
+
+{-| Handle the remote playback `connect` event: fired when the media
+connects to a remote playback device. -}
+onRemoteConnect : msg -> Attribute msg
+onRemoteConnect msg =
+    Events.on "connect" (Decode.succeed msg)
+
+
+{-| Handle the remote playback `disconnect` event: fired when the media
+disconnects from a remote playback device. -}
+onRemoteDisconnect : msg -> Attribute msg
+onRemoteDisconnect msg =
+    Events.on "disconnect" (Decode.succeed msg)
