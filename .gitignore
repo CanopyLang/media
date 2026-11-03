@@ -1,0 +1,8 @@
+# Regenerable build caches — keep src/, tests/, external/ (FFI), canopy.json.
+# output/ is committed on purpose (generated TypeScript declarations).
+canopy-stuff/
+artifacts.dat
+*.elco
+node_modules/
+.DS_Store
+*.log
