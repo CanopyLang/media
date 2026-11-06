@@ -1,6 +1,7 @@
-# Regenerable build caches — keep src/, tests/, external/ (FFI), canopy.json.
-# output/ is committed on purpose (generated TypeScript declarations).
+# Regenerable build products — keep src/, tests/, external/ (FFI), canopy.json.
+# output/ (generated JS, .d.ts and FFI copies) is rebuilt by `canopy make`; never commit it.
 canopy-stuff/
+output/
 artifacts.dat
 *.elco
 node_modules/
